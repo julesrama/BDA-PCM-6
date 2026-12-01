@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>SPay Global</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Bootstrap CSS -->
+  <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css">
+
+  <style>
+    body {
+        font-family: Arial, sans-serif;
+        background-color: #f8f9fa;
+        margin: 0;
+        padding: 0;
+    }
+    .payment-wrapper {
+        display: flex;
+        justify-content: center;
+        padding: 40px 15px;
+        /* background: #ff7a00; */
+    }
+    .payment-container {
+        background: #fff;
+        padding: 30px;
+        border-radius: 12px;
+        /* box-shadow: 0px 4px 15px rgba(0, 0, 0, 0.1); */
+        box-shadow: 0px 4px 15px rgba(255, 122, 0, 0.3);
+        text-align: center;
+        width: 100%;
+        max-width: 500px;
+    }
+    .payment-banner img {
+        width: 100%;            /* fill the container width */
+        max-height: 120px;      /* optional: control height */
+        object-fit: cover;      /* crop if taller than box */
+        border-radius: 12px 12px 0 0; /* match rounded corners at top only */
+        display: block;         /* remove inline spacing */
+    }
+    #paymentInfo {
+        font-size: 16px;
+        margin-bottom: 20px;
+        text-align: left;
+    }
+    #qrContainer img {
+        max-width: 250px;
+        border: 4px solid#ff7a00;
+        border-radius: 10px;
+    }
+    #statusMessage {
+        margin-top: 20px;
+        font-size: 16px;
+        line-height: 1.5;
+        color: #4d772d;
+    }
+    a {
+        color: #4d772d;
+        text-decoration: none;
+    }
+    a:hover {
+        color: #ff7a00;
+        text-decoration: underline;
+    }
+
+    /* Full-screen dimmed overlay for redirect/loading */
+    #redirectOverlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0, 0, 0, 0.6);
+      display: none;
+      justify-content: center;
+      align-items: center;
+      z-index: 9999;
+    }
+
+    .spinner-border {
+      width: 4rem;
+      height: 4rem;
+    }
+  </style>
+</head>
+<body>
+
+<div class="payment-wrapper">
+    <div class="payment-container">
+      <div id="countdownTimer" style="font-weight: bold; color: #424242; margin-top: 10px;">
+        Session Time Left: 02:00
+      </div>
+      <div class="payment-banner" style="margin-top: 20px; margin-bottom: 20px"><img src="/spaybanner.png" alt="Logo"></div>
+      <div id="paymentInfo"></div>
+      <div id="qrContainer" style="margin-top: 20px;"></div>
+      <div id="statusMessage" style="margin-top: 20px; color: green;"></div>
+    </div>
+</div>
+
+<!-- Redirect/loading overlay -->
+<div id="redirectOverlay">
+  <div class="text-center text-white">
+    <div class="spinner-border text-light mb-3" role="status"></div>
+    <div>Redirecting, please wait...</div>
+  </div>
+</div>
+
+<script>
+let paymentRecordId = null;
+let tenderNo = null;
+let companyNo = null;
+const contactId = "{{ contactId }}"; // Liquid injects logged-in user
+
+async function updatePaymentRecord(status, orderNo, merOrderNo) {
+  if (!paymentRecordId) {
+    console.error("❌ No recordId found in URL.");
+    return;
+  }
+
+  try {
+    // updatePaymentStatus flow
+    const flowUrl = "https://27ea11edbb8cefab9397b401e9b670.96.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/755f3f65112346bc80b3dbd19a765804/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=aZDT-GFhBgOy-Hy57Q8bbqy9WcXPQFbdpLnSHDa-nys"; 
+
+    const body = {
+      recordId: paymentRecordId,
+      status: status,
+      receiptNo: orderNo,
+      paymentReceiptNo: merOrderNo,
+      contactId: contactId
+    };
+
+    const res = await fetch(flowUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+
+    const result = await res.json();
+    console.log("✅ Flow response:", result);
+  } catch (error) {
+    console.error("❌ Error calling update flow:", error);
+  }
+}
+
+async function initiatePayment() {
+  const params = new URLSearchParams(window.location.search);
+  tenderNo = params.get('tenderNo');
+  const fee = params.get('fee');
+  companyNo = params.get('companyNo');
+  paymentRecordId = params.get('recordId');
+
+  if (!tenderNo || !fee || !companyNo || !paymentRecordId) {
+    document.getElementById("paymentInfo").innerText = "Missing payment details.";
+    return;
+  }
+
+  document.getElementById("paymentInfo").innerHTML = `
+    <strong>Company No:</strong> ${companyNo}<br/>
+    <strong>Tender No:</strong> ${tenderNo}<br/>
+    <strong>Fee:</strong> RM ${fee}
+  `;
+
+  const res = await fetch('https://bbs.bda.gov.my/spay-api/PayAPI.php', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tenderNo, amount: fee })
+  });
+
+  const data = await res.json();
+  console.log("PayAPI Response:", data);
+
+  if (data && data.QRImageURL) {
+    document.getElementById('qrContainer').innerHTML =
+      `<img src="${data.QRImageURL}" alt="QR Code"/>`;
+
+    document.getElementById('statusMessage').innerText = "Scan this QR code to pay via SPay Global.";
+    pollPaymentStatus(data.orderNo, data.merOrderNo);
+  } else {
+    document.getElementById('statusMessage').innerText = "Failed to generate QR code.";
+  }
+}
+
+// 🟢 FIXED countdown timer that returns the interval ID
+function startCountdown(durationSeconds) {
+  let remaining = durationSeconds;
+  const timerDisplay = document.getElementById("countdownTimer");
+
+  const countdown = setInterval(() => {
+    const minutes = Math.floor(remaining / 60);
+    const seconds = remaining % 60;
+
+    timerDisplay.textContent = `Session Time Left: ${minutes
+      .toString()
+      .padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`;
+
+    // 🟥 Turn red when less than 30s remaining
+    if (remaining <= 30) timerDisplay.style.color = "#d9534f";
+    else timerDisplay.style.color = "#424242";
+
+    if (remaining <= 0) {
+      clearInterval(countdown);
+      timerDisplay.textContent = "Session expired.";
+      timerDisplay.style.color = "#d9534f";
+    }
+
+    remaining--;
+  }, 1000);
+
+  return countdown; // Return the interval ID so we can clear it later
+}
+
+// 🟢 FIXED polling function
+async function pollPaymentStatus(orderNo, merOrderNo) {
+  document.getElementById("statusMessage").innerHTML = `
+    <p><strong>Order No:</strong> ${orderNo}</p>
+    <p><strong>MerOrder No:</strong> ${merOrderNo}</p>
+    <p>Waiting for payment...</p>
+  `;
+
+  const statusUrl = `https://bbs.bda.gov.my/spay-api/Status.php?orderNo=${encodeURIComponent(orderNo)}&merOrderNo=${encodeURIComponent(merOrderNo)}`;
+  let attempts = 0;
+  
+  // Calculate max attempts based on 2 minutes (120 seconds) with 6-second intervals
+  const MAX_ATTEMPTS = 20; // 120 seconds ÷ 6 seconds = 20 attempts
+  
+  // 🕒 Start the 2-minute (120 sec) countdown timer and store its interval ID
+  const countdownInterval = startCountdown(120);
+
+  const pollInterval = setInterval(async () => {
+    attempts++;
+    console.log(`🔄 Polling attempt ${attempts}/${MAX_ATTEMPTS}`);
+    
+    try {
+      const res = await fetch(statusUrl, {
+        headers: { "ngrok-skip-browser-warning": "true" }
+      });
+
+      const textResponse = await res.text();
+      let statusData;
+      try {
+        statusData = JSON.parse(textResponse);
+        console.log("📊 Status response:", statusData);
+      } catch {
+        console.log("❌ Failed to parse response");
+        return;
+      }
+
+      const cleanStatus = (statusData.status || "").toString().trim().toUpperCase();
+      console.log(`💰 Payment status: ${cleanStatus}`);
+      
+      if (cleanStatus === "SUCCESS" || cleanStatus === "FAIL") {
+        console.log(`✅ Payment ${cleanStatus} detected!`);
+        
+        // Clear both intervals immediately
+        clearInterval(pollInterval);
+        clearInterval(countdownInterval);
+        
+        // Update the payment record
+        await updatePaymentRecord(cleanStatus, orderNo, merOrderNo);
+        
+        // Show status message
+        document.getElementById("statusMessage").innerHTML = `
+          <div style="color: ${cleanStatus === 'SUCCESS' ? '#4d772d' : '#d9534f'}; font-weight: bold;">
+            Payment ${cleanStatus}!
+          </div>
+        `;
+        
+        alert(`Payment ${cleanStatus}`);
+        
+        // Show overlay and redirect
+        document.getElementById("redirectOverlay").style.display = "flex";
+        setTimeout(() => {
+          //window.location.href = "/Buy-Tender/";
+          // Add a timestamp parameter to force fresh data
+          window.location.href = "/Main-Menu/?t=" + new Date().getTime();
+        }, 800);
+        
+        return; // Exit the interval
+      }
+      
+      // Check if we've exceeded max attempts
+      if (attempts >= MAX_ATTEMPTS) {
+        console.log("⏰ Max polling attempts reached");
+        clearInterval(pollInterval);
+        clearInterval(countdownInterval);
+        
+        // Ask user if they want to regenerate QR
+        if (confirm("Payment session expired. Do you need more time?")) {
+          initiatePayment(); // 🔁 Generate new QR + restart polling
+        } else {
+          document.getElementById("statusMessage").innerHTML = 
+            "Payment session expired. Please try again later.";
+          setTimeout(() => {
+            window.location.href = "/Buy-Tender/";
+          }, 1500);
+        }
+      }
+    } catch (err) {
+      console.error("Error checking status:", err);
+    }
+  }, 6000); // Poll every 6 seconds
+}
+
+document.addEventListener('DOMContentLoaded', initiatePayment);
+</script> 
+
+</body>
+</html>

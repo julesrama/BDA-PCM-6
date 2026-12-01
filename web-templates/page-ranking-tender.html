@@ -1,0 +1,241 @@
+{% assign contactId = user.id %}
+{% assign selectedTenderNo  = request.params.tenderNo %}
+
+{% fetchxml vendor %}
+<fetch top="1">
+  <entity name="crc76_app_vendor_master_trx">
+    <attribute name="crc76_companyname" />
+    <attribute name="crc76_companyno" />
+    <attribute name="crc76_contactid" />
+    <attribute name="crc76_companyemail" />
+    <attribute name="crc76_app_vendor_master_trxid" />
+    <filter>
+      <condition attribute="crc76_contactid" operator="eq" value="{{ contactId }}" />
+    </filter>
+  </entity>
+</fetch>
+{% endfetchxml %}
+
+{% fetchxml currentTender %}
+  <fetch>
+    <entity name="crc76_app_tender_master">
+      <attribute name="crc76_externalprimarykey" />
+      <attribute name="crc76_awarded" />
+      <attribute name="crc76_tenderno" />
+      <attribute name="crc76_tenderrefno"/>
+      <attribute name="crc76_tendername" />
+      <attribute name="crc76_tenderpublishdate" />
+      <attribute name="crc76_tenderdocfee" /> 
+      <attribute name="crc76_tenderclosingdate" />
+      <filter>
+        <condition attribute="crc76_tenderstatus" operator="eq" value="APPROVED" />
+        <condition attribute="crc76_published" operator="eq" value="Y" />
+      </filter>
+        <order attribute="crc76_tenderpublishdate" descending="true" />
+    </entity>
+  </fetch>
+{% endfetchxml %}
+
+{% assign specificTender = currentTender.results.entities | where: "crc76_tenderno", selectedTenderNo | first %}
+
+<!-- {% fetchxml AwardContracts %}  
+<fetch>
+  <entity name="crc76_app_award_contract">
+    <attribute name="crc76_tenderrefno" />
+    <attribute name="crc76_amount" />
+    <filter>
+      <condition attribute="crc76_tenderrefno" operator="eq" value="{{ specificTender.crc76_tenderrefno }}" />
+    </filter>
+  </entity>
+</fetch>
+{% endfetchxml %} -->
+
+{% fetchxml TenderSubmissions %} 
+<fetch>
+  <entity name="crc76_app_tender_master_submissions">
+    <attribute name="crc76_vendorcode" />
+    <attribute name="crc76_sequenceno" />
+    <attribute name="crc76_tendersubmmisionsamt" />
+    <attribute name="crc76_tenderrefno" />
+    <filter>
+      <condition attribute="crc76_tenderrefno"
+                 operator="eq"
+                 value="{{ specificTender.crc76_tenderrefno }}" />
+    </filter>
+    <order attribute="crc76_sequenceno" />
+  </entity>
+</fetch>
+{% endfetchxml %}
+
+
+<div class="modal show static-modal" id="rankingModal" style="display:block; position:relative; opacity:1;">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"></h5>    
+        <button id="btnReturn" class="btn btn-outline-secondary btn-sm">
+           ← Back Buy Tender
+        </button>
+      </div>
+      <table class="table table-sm m-3">
+        <tr>
+          <td><strong>Reference No.</strong></td>
+          <td id="rankingRefNo">  </td>
+        </tr>
+        <tr>
+          <td><strong>Title</strong></td>
+           <td id="rankingName"></td>
+        </tr>
+        <tr>
+          <td><strong>Closing Date & Time</strong></td>
+          <td id="rankingClosingDate"></td>
+          <td></td>
+        </tr>
+      </table>
+
+      <div class="modal-body">
+        <table class="table table-bordered text-center">
+          <thead class="table-success">
+            <tr>
+              <th>Serial No.</th>
+              <th>Price Offered (RM)</th>
+            </tr>
+          </thead>
+          <tbody id="rankingTableBody">
+            <tr><td colspan="2" class="text-muted">Loading ranking data...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- <script id="tenderDataJSON" type="application/json">
+{
+  "currentTender": {
+    "tenderNo": "{{ specificTender.crc76_tenderno }}",
+    "tenderName": "{{ specificTender.crc76_tendername | escape }}",
+    "closingDate": "{{ specificTender.crc76_tenderclosingdate }}",
+    "tenderRefNo": "{{ specificTender.crc76_tenderrefno }}",
+   "awards": [
+    {% for award in AwardContracts.results.entities %}
+      {
+        "refNo": "{{ award.crc76_tenderrefno }}",
+        "amount": "{{ award.crc76_amount }}"
+      }{% unless forloop.last %},{% endunless %}
+    {% endfor %}
+    ]
+  }
+}
+</script> -->
+
+
+<!-- Need check -->
+<script id="tenderDataJSON" type="application/json">
+{
+  "currentTender": {
+    "tenderNo": "{{ specificTender.crc76_tenderno  }}",
+    "tenderName": "{{ specificTender.crc76_tendername  }}",
+    "closingDate": "{{ specificTender.crc76_tenderclosingdate }}",
+    "tenderRefNo": "{{ specificTender.crc76_tenderrefno  }}",
+    "awards": [
+    {% for award in TenderSubmissions.results.entities %}
+      {
+        "refNo": "{{ award.crc76_tenderrefno }}",
+        "amount": "{{ award.crc76_tendersubmmisionsamt }}",
+        "sequenceNo": "{{ award.crc76_sequenceno }}"
+      }{% unless forloop.last %},{% endunless %}
+    {% endfor %}
+    ]
+  }
+}
+
+</script>
+
+
+
+
+<script>
+  
+document.addEventListener("DOMContentLoaded", function() {
+  
+  const tenderDataEl = document.getElementById("tenderDataJSON");
+  const tbody = document.getElementById("rankingTableBody");
+
+  if (!tenderDataEl) {
+    document.getElementById("rankingTableBody").innerHTML = '<tr><td colspan="2">Error: Data not found</td></tr>';
+    return;
+  }
+
+  console.log("Raw JSON text:", tenderDataEl.textContent);
+
+  let tenderData;
+  try {
+    tenderData = JSON.parse(tenderDataEl.textContent);
+    // Check if tenderData has the expected structure
+    if (!tenderData || !tenderData.currentTender) {
+      throw new Error("Tender data is missing");
+    }
+    
+     } catch (error) {
+   
+        document.getElementById("rankingTableBody").innerHTML = '<tr><td colspan="2">Error: Invalid data format</td></tr>';
+    return;
+  }
+
+  // Get the current tender info
+  const currentTender = tenderData.currentTender;
+  const allAwards = currentTender.awards ;
+
+  //console.log("Tender RefNo from Tender:", currentTender.tenderRefNo);
+  //console.log("Awards JSON:", allAwards); 
+ 
+  if (!currentTender || !currentTender.tenderNo) {
+    document.getElementById("rankingTableBody").innerHTML = '<tr><td colspan="2">Error: Tender not found</td></tr>';
+    return;
+  }
+
+  // Set header info
+  document.querySelector(".modal-title").textContent = "Price Offered Tender for " + currentTender.tenderName;
+  document.getElementById("rankingRefNo").textContent = currentTender.tenderNo;
+  document.getElementById("rankingName").textContent = currentTender.tenderName;
+  
+  // Format date
+  if (currentTender.closingDate) {
+    const date = new Date(currentTender.closingDate);
+    document.getElementById("rankingClosingDate").textContent = date.toLocaleDateString('en-GB');
+  }
+
+  // Filter by tenderRefNo
+  const filteredAwards = allAwards.filter(
+    (a) => a.refNo === currentTender.tenderRefNo
+  );
+
+  tbody.innerHTML = "";
+
+ if (filteredAwards.length > 0) {
+    // Sort by amount ascending
+    filteredAwards.sort((a, b) => parseFloat(a.amount) - parseFloat(b.amount));
+
+    filteredAwards.forEach((award, index) => {
+      const row = `
+        <tr>
+          <td>${award.sequenceNo}</td>  
+          <td>RM ${parseFloat(award.amount).toFixed(2)}</td>
+        </tr>
+      `;
+      tbody.insertAdjacentHTML("beforeend", row);
+    });
+} else {
+    tbody.innerHTML = `<tr><td colspan="2">No award data found for this tender.</td></tr>`;
+  }
+
+  const returnBtn = document.getElementById("btnReturn");
+  if (returnBtn) {
+    returnBtn.addEventListener("click", function() {
+      window.location.href = "/Buy-Tender"; 
+    });
+  }
+
+});
+</script>

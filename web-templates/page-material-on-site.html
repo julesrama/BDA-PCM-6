@@ -1,0 +1,1362 @@
+<!-- ============================================================
+     LIQUID HEADER – get contract, claim, and contact ID
+     ============================================================ -->
+{% assign contractNo = request.params.contractNo | default: "" %}
+{% assign claimRefNo = request.params.claimRefNo | default: "" %}
+{% assign contactId = user.id %}
+
+<!-- ============================================================
+     CHECK CLAIM STATUS – fetch from claim_details and claim_masters
+     ============================================================ -->
+
+<!-- First, check if the claim exists in claim_details -->
+{% fetchxml claimDetailsQuery %}
+<fetch top="1">
+  <entity name="crc76_app_claim_details">
+    <attribute name="crc76_status" />
+    <filter>
+      <condition attribute="crc76_claimrefno" operator="eq" value="{{ claimRefNo }}" />
+      <condition attribute="crc76_contractno" operator="eq" value="{{ contractNo }}" />
+      <condition attribute="crc76_deleted" operator="eq" value="N" />
+    </filter>
+  </entity>
+</fetch>
+{% endfetchxml %}
+
+<!-- Also check claim_masters -->
+{% fetchxml claimMastersQuery %}
+<fetch top="1">
+  <entity name="crc76_app_claim_masters">
+    <attribute name="crc76_status" />
+    <filter>
+      <condition attribute="crc76_claimrefno" operator="eq" value="{{ claimRefNo }}" />
+      <condition attribute="crc76_contractno" operator="eq" value="{{ contractNo }}" />
+      <condition attribute="crc76_deleted" operator="eq" value="N" />
+    </filter>
+  </entity>
+</fetch>
+{% endfetchxml %}
+
+<!-- Determine if claim exists and its status -->
+{% assign claimExistsLiquid = false %}
+{% assign claimStatusLiquid = "" %}
+
+{% if claimDetailsQuery.results.entities and claimDetailsQuery.results.entities.size > 0 %}
+  {% assign claimExistsLiquid = true %}
+  {% assign claimStatusLiquid = claimDetailsQuery.results.entities[0].crc76_status %}
+{% elsif claimMastersQuery.results.entities and claimMastersQuery.results.entities.size > 0 %}
+  {% assign claimExistsLiquid = true %}
+  {% assign claimStatusLiquid = claimMastersQuery.results.entities[0].crc76_status %}
+{% endif %}
+
+<!-- Determine if rows should be editable (can remove/clear) -->
+{% assign isEditableModeLiquid = false %}
+{% if claimExistsLiquid == false or claimStatusLiquid != "DRAFT" %}
+  {% assign isEditableModeLiquid = true %}
+{% endif %}
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Material On Site</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" />
+  <style>
+    .container { max-width: 1100px; margin-top: 30px; }
+    .table-responsive { overflow-x: auto; }
+    .table th { white-space: nowrap; background-color: #f8f9fa; }
+    .table td { vertical-align: middle; }
+    .table input, .table select {
+      width: 100%;
+      border: 1px solid #ced4da;
+      border-radius: 4px;
+      padding: 4px 6px;
+      font-size: 0.9rem;
+      background: #fff;
+      transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
+    }
+    .table input:focus, .table select:focus {
+      border-color: #86b7fe;
+      outline: 0;
+      box-shadow: 0 0 0 0.2rem rgba(13, 110, 253, 0.25);
+    }
+    .table input[readonly] { background-color: #e9ecef; cursor: default; }
+    .table .amount-display {
+      font-weight: 600;
+      color: #0d6efd;
+      background: #e9ecef;
+      border: none;
+      text-align: right;
+      padding-right: 12px;
+    }
+    .table .item-no { text-align: center; font-weight: 500; width: 60px; }
+    .table .qty-input { width: 80px; text-align: center; }
+    .table .rate-input { width: 100px; text-align: right; }
+    .table .unit-select { width: 100px; }
+    .table .item-name-input { min-width: 180px; }
+    .btn-remove-row {
+      color: #dc3545;
+      background: none;
+      border: none;
+      font-size: 1.2rem;
+      cursor: pointer;
+      padding: 0 6px;
+      transition: color 0.2s;
+    }
+    .btn-remove-row:hover { color: #a71d2a; }
+    .btn-remove-row:disabled { color: #ccc; cursor: not-allowed; }
+    .btn-remove-row.hidden { visibility: hidden; }
+    .total-row { background-color: #f0f7ff; font-weight: 700; }
+    .total-row td { border-top: 3px double #0d6efd; }
+    .total-label { text-align: right; padding-right: 20px !important; }
+    .card-footer .btn { min-width: 120px; }
+    .badge-item-count {
+      background: #0d6efd;
+      color: #fff;
+      border-radius: 20px;
+      padding: 2px 12px;
+      font-size: 0.85rem;
+      margin-left: 8px;
+    }
+    .loading-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(255,255,255,0.7);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+    }
+    .loading-overlay.show { display: flex; }
+    .spinner-large { width: 4rem; height: 4rem; }
+
+    .custom-toast {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      z-index: 9999;
+      min-width: 300px;
+    }
+    .toast-success {
+      background-color: #d4edda;
+      border-color: #c3e6cb;
+      color: #155724;
+    }
+    .toast-error {
+      background-color: #f8d7da;
+      border-color: #f5c6cb;
+      color: #721c24;
+    }
+    .toast-warning {
+      background-color: #fff3cd;
+      border-color: #ffc107;
+      color: #856404;
+    }
+    .toast-info {
+      background-color: #d1ecf1;
+      border-color: #bee5eb;
+      color: #0c5460;
+    }
+
+    #tableBody tr {
+      cursor: pointer;
+    }
+    #tableBody tr.active-row {
+      background-color: #e7f1ff;
+    }
+
+    @media (max-width: 768px) {
+      .container { padding: 0 10px; }
+      .table input, .table select { font-size: 0.8rem; padding: 3px 4px; }
+      .table .qty-input { width: 60px; }
+      .table .rate-input { width: 70px; }
+      .table .unit-select { width: 75px; }
+      .table .item-name-input { min-width: 100px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Loading Overlay -->
+<div class="loading-overlay" id="loadingOverlay">
+  <div class="spinner-border spinner-large text-primary" role="status">
+    <span class="visually-hidden">Loading...</span>
+  </div>
+</div>
+
+<!-- Toast Container -->
+<div id="toastContainer" class="custom-toast"></div>
+
+<div class="container">
+  <div class="card shadow-sm">
+    <div class="card-header bg-success text-white d-flex justify-content-between align-items-center">
+      <h4 class="mb-0"><i class="bi bi-box-seam me-2"></i>Enter Material On Site</h4>
+      <span class="badge bg-light text-dark" id="itemCountBadge">0 items</span>
+    </div>
+    <div class="card-body">
+
+      <!-- Contract & Claim Info -->
+      <div class="row g-3 mb-4">
+        <div class="col-md-4">
+          <label for="contractNoDisplay" class="form-label fw-semibold">Contract No.</label>
+          <input type="text" id="contractNoDisplay" class="form-control" readonly value="{{ contractNo }}" />
+        </div>
+        <div class="col-md-4">
+          <label for="claimRefNoDisplay" class="form-label fw-semibold">Claim Ref No.</label>
+          <input type="text" id="claimRefNoDisplay" class="form-control" readonly value="{{ claimRefNo }}" />
+        </div>
+        <div class="col-md-4">
+          <label for="materialTotalDisplay" class="form-label fw-semibold">Total Material On Site (RM)</label>
+          <div class="input-group">
+            <span class="input-group-text">RM</span>
+            <input type="text" id="materialTotalDisplay" class="form-control fw-bold text-primary" readonly value="0.00" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Material Table -->
+      <div class="table-responsive">
+        <table class="table table-bordered table-hover align-middle" id="materialTable">
+          <thead>
+            <tr>
+              <th style="width:50px;">#</th>
+              <th style="min-width:180px;">Item</th>
+              <th style="width:90px;">Quantity</th>
+              <th style="width:110px;">Unit</th>
+              <th style="width:110px;">Rate (RM)</th>
+              <th style="width:130px;">Amount (RM)</th>
+              <th style="width:50px;"></th>
+            </tr>
+          </thead>
+          <tbody id="tableBody">
+            <!-- Rows inserted by JavaScript -->
+          </tbody>
+          <tfoot>
+            <tr class="total-row">
+              <td colspan="5" class="total-label">TOTAL</td>
+              <td id="grandTotalCell" style="text-align:right; padding-right:12px; font-size:1.1rem;">
+                RM 0.00
+              </td>
+              <td></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      <!-- Remarks -->
+      <div class="mt-4">
+        <label for="remarks" class="form-label fw-semibold">Remarks (Optional)</label>
+        <textarea id="remarks" class="form-control" rows="2" placeholder="Click a row to view or edit its remarks..."></textarea>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="d-flex gap-2 mt-3">
+        <button type="button" class="btn btn-outline-primary" id="addRowBtn">
+          <i class="bi bi-plus-circle"></i> Add Item
+        </button>
+        <button type="button" class="btn btn-outline-secondary" id="clearAllBtn">
+          <i class="bi bi-trash"></i> Clear All
+        </button>
+      </div>
+    </div>
+
+    <div class="card-footer d-flex flex-wrap gap-2 justify-content-between align-items-center">
+      <div>
+        <span class="text-muted small"><i class="bi bi-info-circle"></i> Amount = Quantity × Rate</span>
+      </div>
+      <div class="d-flex gap-2">
+        <button type="button" class="btn btn-secondary" id="cancelBtn" onclick="cancelAndReturn()">
+          <i class="bi bi-x-circle"></i> Cancel
+        </button>
+        <button type="button" class="btn btn-success" id="saveBtn">
+          <i class="bi bi-check-circle"></i> Save & Return
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ============================================================
+  // 1. CONFIGURATION – YOUR POWER AUTOMATE FLOW ENDPOINTS
+  // ============================================================
+  const FETCH_ENDPOINT = 'https://27ea11edbb8cefab9397b401e9b670.96.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/11/workflows/e5f54ba1f2d74d6fb256d30bf963aa5d/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=7StCm6eZbwXsnyedZbPxBljzw6Pn3d7SDpGK7GUlxdM';
+  
+  const SAVE_ENDPOINT = 'https://27ea11edbb8cefab9397b401e9b670.96.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/20/workflows/63fc2295a7314759951980ebf2c27202/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=TOBknt7FwiADOf4Nzu-nU-HXUv66Va8nqd0pdbFhjys';
+
+  // DELETE FLOW URL - Uses recordId (Dataverse GUID)
+  const DELETE_ENDPOINT = 'https://27ea11edbb8cefab9397b401e9b670.96.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/24/workflows/2de45d83ba45468283811381df274dfd/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=utoTNQdi6g_DrdgRbiDlFJ1o7MSWe1M3ikptmHJicIA';
+
+  // UPDATE FLOW URL - For updating existing rows
+  const UPDATE_ENDPOINT = 'https://27ea11edbb8cefab9397b401e9b670.96.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/19/workflows/fa0711d4003d4d4e98a80117fc2d09bf/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=f6xqv2LjLCNmSQ_6ND2BGKIG5bzWr9a3vFnSlxOKJao';
+
+  // ============================================================
+  // 2. LIQUID VARIABLES
+  // ============================================================
+  const contractNo = "{{ contractNo }}";
+  const claimRefNo = "{{ claimRefNo }}";
+  const contactId = "{{ contactId }}";
+
+  // Status check from Liquid
+  const claimExists = "{{ claimExistsLiquid }}" === "true";
+  const claimStatus = "{{ claimStatusLiquid | default: '' }}";
+  const isEditableMode = "{{ isEditableModeLiquid }}" === "true";
+
+  console.log('Claim exists:', claimExists);
+  console.log('Claim status:', claimStatus);
+  console.log('Editable mode:', isEditableMode);
+
+  // ============================================================
+  // 3. STATE
+  // ============================================================
+  let hasFetchedData = false;
+  let selectedRow = null;
+  const unitOptions = ['No', 'pcs', 'm', 'm²', 'm³', 'kg', 'L', 'set', 'box', 'roll', 'ft', 'yd', 'ton', 'hour'];
+
+  // ============================================================
+  // 4. DOM REFS
+  // ============================================================
+  const tbody = document.getElementById('tableBody');
+  const grandTotalCell = document.getElementById('grandTotalCell');
+  const totalDisplay = document.getElementById('materialTotalDisplay');
+  const itemCountBadge = document.getElementById('itemCountBadge');
+  const saveBtn = document.getElementById('saveBtn');
+  const clearAllBtn = document.getElementById('clearAllBtn');
+  const cancelBtn = document.getElementById('cancelBtn');
+  const remarksTextarea = document.getElementById('remarks');
+  const loadingOverlay = document.getElementById('loadingOverlay');
+  const toastContainer = document.getElementById('toastContainer');
+
+  // ============================================================
+  // 5. TOAST FUNCTIONS
+  // ============================================================
+  function showToast(message, type = 'success') {
+    if (!toastContainer) return;
+    const toastId = 'toast-' + Date.now();
+    let icon, title, bgColor, borderColor, textColor;
+    if (type === 'success') {
+      icon = 'fa-check-circle text-success';
+      title = 'Success';
+      bgColor = '#d4edda';
+      borderColor = '#c3e6cb';
+      textColor = '#155724';
+    } else if (type === 'error') {
+      icon = 'fa-exclamation-circle text-danger';
+      title = 'Error';
+      bgColor = '#f8d7da';
+      borderColor = '#f5c6cb';
+      textColor = '#721c24';
+    } else if (type === 'warning') {
+      icon = 'fa-exclamation-triangle text-warning';
+      title = 'Warning';
+      bgColor = '#fff3cd';
+      borderColor = '#ffc107';
+      textColor = '#856404';
+    } else {
+      icon = 'fa-info-circle text-info';
+      title = 'Info';
+      bgColor = '#d1ecf1';
+      borderColor = '#bee5eb';
+      textColor = '#0c5460';
+    }
+    const toastHTML = `
+      <div id="${toastId}" class="toast show" role="alert" aria-live="assertive" aria-atomic="true">
+        <div class="toast-header" style="background-color: ${bgColor}; border-color: ${borderColor};">
+          <i class="fas ${icon} me-2"></i>
+          <strong class="me-auto">${title}</strong>
+          <button type="button" class="btn-close" data-bs-dismiss="toast" aria-label="Close"></button>
+        </div>
+        <div class="toast-body" style="background-color: ${bgColor}; color: ${textColor};">
+          ${message}
+        </div>
+      </div>
+    `;
+    toastContainer.insertAdjacentHTML('beforeend', toastHTML);
+    setTimeout(() => {
+      const el = document.getElementById(toastId);
+      if (el) el.remove();
+    }, 4000);
+  }
+
+  function showSuccessToast(msg) { showToast(msg, 'success'); }
+  function showErrorToast(msg) { showToast(msg, 'error'); }
+  function showWarningToast(msg) { showToast(msg, 'warning'); }
+  function showInfoToast(msg) { showToast(msg, 'info'); }
+
+  // ============================================================
+  // 6. UPDATE MATERIAL ON SITE IN STORAGE
+  // ============================================================
+  function updateMaterialOnSiteInStorage(amount) {
+    const storageKey = `materialOnSite_${claimRefNo}`;
+    localStorage.setItem(storageKey, String(amount));
+    sessionStorage.setItem('newMaterialOnSite', String(amount));
+    console.log(`💾 Material On Site updated in storage: RM ${amount}`);
+  }
+
+  // ============================================================
+  // 7. CLEAR SESSION STORAGE
+  // ============================================================
+  function clearMaterialSessionStorage() {
+    const storageKey = `materialOnSite_${claimRefNo}`;
+    localStorage.removeItem(storageKey);
+    sessionStorage.removeItem('newMaterialOnSite');
+    sessionStorage.removeItem('materialOnSiteRows');
+    sessionStorage.removeItem('materialOnSiteRemarks');
+    //sessionStorage.removeItem('returnToClaimPage');
+    sessionStorage.removeItem('returnContractNo');
+    sessionStorage.removeItem('returnClaimRefNo');
+    console.log('🗑️ Session storage cleared');
+  }
+
+  // ============================================================
+  // 8. UPDATE CANCEL BUTTON TEXT
+  // ============================================================
+  function updateCancelButton() {
+    const rows = tbody.querySelectorAll('tr');
+    let hasData = false;
+    rows.forEach(tr => {
+      const nameInput = tr.querySelector('.item-name-input');
+      const qtyInput = tr.querySelector('.qty-input');
+      const rateInput = tr.querySelector('.rate-input');
+      if (nameInput && nameInput.value.trim() !== '') hasData = true;
+      if (qtyInput && parseFloat(qtyInput.value) > 0) hasData = true;
+      if (rateInput && parseFloat(rateInput.value) > 0) hasData = true;
+    });
+    
+    if (!hasData || rows.length === 0 || (rows.length === 1 && !hasData)) {
+      cancelBtn.innerHTML = '<i class="bi bi-arrow-left"></i> Back';
+      cancelBtn.className = 'btn btn-outline-secondary';
+    } else {
+      cancelBtn.innerHTML = '<i class="bi bi-x-circle"></i> Cancel';
+      cancelBtn.className = 'btn btn-secondary';
+    }
+  }
+
+  // ============================================================
+  // 9. REFRESH DATA FUNCTION
+  // ============================================================
+  async function refreshData() {
+    try {
+      console.log('🔄 Refreshing data...');
+      const data = await fetchMaterialData();
+      populateTableWithData(data);
+      console.log('✅ Data refreshed successfully');
+      
+      const totalAmount = parseFloat(totalDisplay.value) || 0;
+      
+      if (!data || data.length === 0) {
+        clearMaterialSessionStorage();
+        console.log('🗑️ Session storage cleared (no rows remaining)');
+      } else {
+        updateMaterialOnSiteInStorage(totalAmount);
+      }
+      
+      updateCancelButton();
+      
+    } catch (error) {
+      console.error('❌ Error refreshing data:', error);
+      showErrorToast('Failed to refresh data: ' + error.message);
+    }
+  }
+
+  // ============================================================
+  // 10. DELETE FUNCTIONS
+  // ============================================================
+  function deleteMaterialRow(recordId) {
+    return new Promise((resolve, reject) => {
+      console.log('=== DELETE FUNCTION CALLED ===');
+      console.log('recordId received:', recordId);
+      
+      if (!recordId || recordId === '' || recordId === 'undefined' || recordId === 'null') {
+        console.warn('⚠️ No valid recordId provided, removing from UI only');
+        resolve({ message: 'Row not in database, removed from UI only' });
+        return;
+      }
+
+      console.log('📤 DELETE: Sending request to:', DELETE_ENDPOINT);
+
+      const payload = {
+        recordId: recordId,
+        ContractNo: contractNo,
+        ClaimRefNo: claimRefNo,
+        Deleted: 'Y',
+        LastModifiedBy: contactId,
+        LastModifiedDate: new Date().toISOString()
+      };
+
+      console.log('📤 DELETE: Payload being sent:', JSON.stringify(payload, null, 2));
+
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', DELETE_ENDPOINT, true);
+      xhr.setRequestHeader('Content-Type', 'application/json');
+      xhr.withCredentials = false;
+
+      xhr.onload = function() {
+        console.log('📥 DELETE: Response status:', xhr.status);
+        console.log('📥 DELETE: Response text:', xhr.responseText);
+        
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            const result = JSON.parse(xhr.responseText);
+            console.log('✅ DELETE: Success - parsed result:', result);
+            resolve(result);
+          } catch (e) {
+            console.log('✅ DELETE: Success (non-JSON response)');
+            resolve({});
+          }
+        } else {
+          console.error('❌ DELETE: Error response:', xhr.status, xhr.responseText);
+          reject(new Error(`HTTP ${xhr.status}: ${xhr.responseText}`));
+        }
+      };
+      
+      xhr.onerror = function() {
+        console.error('❌ DELETE: Network error - request failed');
+        reject(new Error('Network error - please check your connection'));
+      };
+      
+      xhr.send(JSON.stringify(payload));
+    });
+  }
+
+  // ============================================================
+  // 11. UPDATE FUNCTION
+  // ============================================================
+  function updateMaterialRow(recordId, rowData) {
+    return new Promise((resolve, reject) => {
+      console.log('=== UPDATE FUNCTION CALLED ===');
+      console.log('recordId received:', recordId);
+      console.log('rowData received:', rowData);
+      
+      if (!recordId || recordId === '' || recordId === 'undefined' || recordId === 'null') {
+        console.warn('⚠️ No valid recordId provided for update');
+        reject(new Error('No valid recordId provided for update'));
+        return;
+      }
+
+      console.log('📤 UPDATE: Sending request to:', UPDATE_ENDPOINT);
+
+      const payload = {
+        recordId: recordId,
+        ItemDesc: rowData.ItemDesc || '',
+        ItemQuantity: String(rowData.ItemQuantity || 0),
+        ItemUnit: rowData.ItemUnit || 'No',
+        ItemRate: String(rowData.ItemRate || 0),
+        ItemTotalAmount: String(rowData.ItemTotalAmount || 0),
+        Remarks: rowData.Remarks || '',
+        LastModifiedBy: contactId,
+        LastModifiedDate: new Date().toISOString()
+      };
+
+      console.log('📤 UPDATE: Payload being sent:', JSON.stringify(payload, null, 2));
+
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', UPDATE_ENDPOINT, true);
+      xhr.setRequestHeader('Content-Type', 'application/json');
+      xhr.withCredentials = false;
+
+      xhr.onload = function() {
+        console.log('📥 UPDATE: Response status:', xhr.status);
+        console.log('📥 UPDATE: Response text:', xhr.responseText);
+        
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            const result = JSON.parse(xhr.responseText);
+            console.log('✅ UPDATE: Success - parsed result:', result);
+            resolve(result);
+          } catch (e) {
+            console.log('✅ UPDATE: Success (non-JSON response)');
+            resolve({});
+          }
+        } else {
+          console.error('❌ UPDATE: Error response:', xhr.status, xhr.responseText);
+          reject(new Error(`HTTP ${xhr.status}: ${xhr.responseText}`));
+        }
+      };
+      
+      xhr.onerror = function() {
+        console.error('❌ UPDATE: Network error - request failed');
+        reject(new Error('Network error - please check your connection'));
+      };
+      
+      xhr.send(JSON.stringify(payload));
+    });
+  }
+
+  // ============================================================
+  // 12. ROW OPERATIONS - FIXED RENUMBERING
+  // ============================================================
+  function isDraftMode() {
+    return claimExists && claimStatus === 'DRAFT';
+  }
+
+  function renumberRows() {
+    const rows = tbody.querySelectorAll('tr');
+    rows.forEach((tr, idx) => {
+      const tdNo = tr.querySelector('.item-no');
+      if (tdNo) tdNo.textContent = idx + 1;
+    });
+  }
+
+  function createRow(itemName = '', qty = '', unit = 'No', rate = '', editable = true, remarks = '', isFetched = false, recordId = '', isNew = false) {
+    // Get the current number of rows for the row number
+    const currentRowCount = tbody.querySelectorAll('tr').length;
+    const rowNumber = currentRowCount + 1;
+    
+    const tr = document.createElement('tr');
+    tr.dataset.rowId = rowNumber;
+    tr.dataset.remarks = remarks;
+    tr.dataset.editable = editable;
+    tr.dataset.isFetched = isFetched;
+    tr.dataset.recordId = recordId;
+    tr.dataset.isNew = isNew ? 'true' : 'false';
+
+    const tdNo = document.createElement('td');
+    tdNo.className = 'item-no';
+    tdNo.textContent = rowNumber;
+    tr.appendChild(tdNo);
+
+    const tdName = document.createElement('td');
+    const inpName = document.createElement('input');
+    inpName.type = 'text';
+    inpName.className = 'item-name-input';
+    inpName.placeholder = 'Enter item description...';
+    inpName.value = itemName;
+    if (!editable) inpName.readOnly = true;
+    inpName.addEventListener('input', onRowChange);
+    tdName.appendChild(inpName);
+    tr.appendChild(tdName);
+
+    const tdQty = document.createElement('td');
+    const inpQty = document.createElement('input');
+    inpQty.type = 'number';
+    inpQty.className = 'qty-input';
+    inpQty.step = 'any';
+    inpQty.min = '0';
+    inpQty.placeholder = '0';
+    inpQty.value = qty;
+    if (!editable) inpQty.readOnly = true;
+    inpQty.addEventListener('input', onRowChange);
+    tdQty.appendChild(inpQty);
+    tr.appendChild(tdQty);
+
+    const tdUnit = document.createElement('td');
+    const selUnit = document.createElement('select');
+    selUnit.className = 'unit-select';
+    unitOptions.forEach(u => {
+      const opt = document.createElement('option');
+      opt.value = u;
+      opt.textContent = u;
+      if (u === unit) opt.selected = true;
+      selUnit.appendChild(opt);
+    });
+    if (!editable) selUnit.disabled = true;
+    selUnit.addEventListener('change', onRowChange);
+    tdUnit.appendChild(selUnit);
+    tr.appendChild(tdUnit);
+
+    const tdRate = document.createElement('td');
+    const inpRate = document.createElement('input');
+    inpRate.type = 'number';
+    inpRate.className = 'rate-input';
+    inpRate.step = 'any';
+    inpRate.min = '0';
+    inpRate.placeholder = '0.00';
+    inpRate.value = rate;
+    if (!editable) inpRate.readOnly = true;
+    inpRate.addEventListener('input', onRowChange);
+    tdRate.appendChild(inpRate);
+    tr.appendChild(tdRate);
+
+    const tdAmount = document.createElement('td');
+    const inpAmount = document.createElement('input');
+    inpAmount.type = 'text';
+    inpAmount.className = 'amount-display';
+    inpAmount.readOnly = true;
+    inpAmount.value = '0.00';
+    tdAmount.appendChild(inpAmount);
+    tr.appendChild(tdAmount);
+
+    const tdRemove = document.createElement('td');
+    const btnRemove = document.createElement('button');
+    btnRemove.type = 'button';
+    btnRemove.className = 'btn-remove-row';
+    btnRemove.innerHTML = '<i class="bi bi-x-circle-fill"></i>';
+    btnRemove.title = 'Remove row';
+
+    const shouldShowRemove = !isFetched || !isDraftMode();
+    
+    if (!shouldShowRemove) {
+      btnRemove.disabled = true;
+      btnRemove.classList.add('hidden');
+    }
+
+    btnRemove.addEventListener('click', async function(e) {
+      e.stopPropagation();
+      if (!editable) return;
+      
+      const recordId = tr.dataset.recordId || '';
+      const isFetched = tr.dataset.isFetched === 'true';
+      
+      console.log('=== X BUTTON CLICKED ===');
+      console.log('recordId from dataset:', recordId);
+      console.log('Is fetched:', isFetched);
+      console.log('Is draft mode:', isDraftMode());
+      
+      if (isFetched && !isDraftMode()) {
+        if (!confirm('This item exists in the database. Remove it permanently?')) return;
+        
+        loadingOverlay.classList.add('show');
+        
+        try {
+          console.log('Calling deleteMaterialRow with recordId:', recordId);
+          await deleteMaterialRow(recordId);
+          
+          if (tbody.children.length > 1) {
+            tr.remove();
+            renumberRows();
+            updateTotals();
+            if (selectedRow === tr) {
+              selectedRow = null;
+              remarksTextarea.value = '';
+              remarksTextarea.placeholder = 'Click a row to view or edit its remarks...';
+            }
+            showSuccessToast('Item deleted successfully.');
+            
+            setTimeout(async () => {
+              await refreshData();
+            }, 1000);
+            
+          } else {
+            clearRowFields(tr);
+          }
+        } catch (error) {
+          console.error('Delete error:', error);
+          showErrorToast('Failed to delete item: ' + error.message);
+        } finally {
+          loadingOverlay.classList.remove('show');
+        }
+        return;
+      }
+      
+      console.log('Removing from UI only (new row)');
+      if (tbody.children.length > 1) {
+        tr.remove();
+        renumberRows();
+        updateTotals();
+        if (selectedRow === tr) {
+          selectedRow = null;
+          remarksTextarea.value = '';
+          remarksTextarea.placeholder = 'Click a row to view or edit its remarks...';
+        }
+      } else {
+        clearRowFields(tr);
+      }
+      
+      updateCancelButton();
+    });
+    tdRemove.appendChild(btnRemove);
+    tr.appendChild(tdRemove);
+
+    tr.addEventListener('click', function(e) {
+      selectRow(tr);
+    });
+
+    return tr;
+  }
+
+  function selectRow(tr) {
+    if (selectedRow) {
+      selectedRow.classList.remove('active-row');
+    }
+    selectedRow = tr;
+    tr.classList.add('active-row');
+    
+    const remarks = tr.dataset.remarks || '';
+    remarksTextarea.value = remarks;
+    
+    const isEditable = tr.dataset.editable === 'true';
+    remarksTextarea.readOnly = !isEditable;
+    if (!isEditable) {
+      remarksTextarea.placeholder = 'This row is read-only. Remarks cannot be edited.';
+    } else {
+      remarksTextarea.placeholder = 'Enter remarks for this row...';
+    }
+  }
+
+  function clearRowFields(tr) {
+    const inputs = tr.querySelectorAll('input');
+    inputs.forEach(inp => {
+      if (!inp.readOnly) inp.value = '';
+    });
+    const sel = tr.querySelector('select');
+    if (sel) sel.value = 'No';
+    const amountInput = tr.querySelector('.amount-display');
+    if (amountInput) amountInput.value = '0.00';
+    tr.dataset.remarks = '';
+    updateTotals();
+    if (selectedRow === tr) {
+      remarksTextarea.value = '';
+    }
+    updateCancelButton();
+  }
+
+  function onRowChange(e) {
+    const tr = e.target.closest('tr');
+    if (!tr) return;
+    const editable = tr.dataset.editable === 'true';
+    if (editable) {
+      recalcRow(tr);
+      updateTotals();
+    }
+    updateCancelButton();
+  }
+
+  function recalcRow(tr) {
+    const qtyInput = tr.querySelector('.qty-input');
+    const rateInput = tr.querySelector('.rate-input');
+    const amountInput = tr.querySelector('.amount-display');
+    if (!qtyInput || !rateInput || !amountInput) return;
+    const qty = parseNum(qtyInput.value);
+    const rate = parseNum(rateInput.value);
+    amountInput.value = formatCurrency(qty * rate);
+  }
+
+  function updateTotals() {
+    const rows = tbody.querySelectorAll('tr');
+    let grandTotal = 0;
+    rows.forEach(tr => {
+      const amountInput = tr.querySelector('.amount-display');
+      if (amountInput) grandTotal += parseNum(amountInput.value);
+    });
+    const formatted = formatCurrency(grandTotal);
+    grandTotalCell.textContent = 'RM ' + formatted;
+    totalDisplay.value = formatted;
+    const count = rows.length;
+    itemCountBadge.textContent = count + ' item' + (count !== 1 ? 's' : '');
+    
+    updateMaterialOnSiteInStorage(grandTotal);
+    updateCancelButton();
+  }
+
+  function addRow(itemName = '', qty = '', unit = 'No', rate = '', editable = true, remarks = '', isFetched = false, recordId = '') {
+    const isNew = !isFetched;
+    const tr = createRow(itemName, qty, unit, rate, editable, remarks, isFetched, recordId, isNew);
+    tbody.appendChild(tr);
+    recalcRow(tr);
+    updateTotals();
+    updateCancelButton();
+    return tr;
+  }
+
+  function formatCurrency(val) {
+    return Number(val).toFixed(2);
+  }
+
+  function parseNum(v) {
+    const n = parseFloat(v);
+    return isNaN(n) ? 0 : n;
+  }
+
+  // ============================================================
+  // 13. FETCH EXISTING DATA
+  // ============================================================
+  function fetchMaterialData() {
+    return new Promise((resolve, reject) => {
+      if (!FETCH_ENDPOINT || FETCH_ENDPOINT.includes('YOUR_FETCH_FLOW_ID')) {
+        resolve([]);
+        return;
+      }
+
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', FETCH_ENDPOINT, true);
+      xhr.setRequestHeader('Content-Type', 'application/json');
+      xhr.withCredentials = false;
+
+      xhr.onload = function() {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            const data = JSON.parse(xhr.responseText);
+            let rows = data;
+            if (data.value && Array.isArray(data.value)) {
+              rows = data.value;
+            }
+            console.log('📥 FETCH: Data received:', rows);
+            resolve(rows);
+          } catch (e) {
+            reject(new Error('Failed to parse fetch response'));
+          }
+        } else {
+          reject(new Error(`HTTP ${xhr.status}: ${xhr.responseText}`));
+        }
+      };
+      xhr.onerror = function() {
+        reject(new Error('Network error while fetching data'));
+      };
+
+      const payload = {
+        ClaimRefNo: claimRefNo,
+        ContractNo: contractNo
+      };
+      console.log('📤 FETCH: Sending request with payload:', payload);
+      xhr.send(JSON.stringify(payload));
+    });
+  }
+
+  // ============================================================
+  // 14. POPULATE TABLE WITH FETCHED DATA
+  // ============================================================
+  function populateTableWithData(rows) {
+    console.log('=== POPULATE TABLE WITH DATA ===');
+    console.log('Rows received:', rows);
+    console.log('Number of rows:', rows ? rows.length : 0);
+    
+    while (tbody.firstChild) {
+      tbody.removeChild(tbody.firstChild);
+    }
+
+    const isDraft = isDraftMode();
+    const makeEditable = !isDraft;
+
+    if (!rows || rows.length === 0) {
+      console.log('No rows to display, adding empty row');
+      addRow('', '', 'No', '', true, '', false, '');
+      hasFetchedData = false;
+      clearAllBtn.disabled = false;
+      
+      clearMaterialSessionStorage();
+      updateCancelButton();
+      return;
+    }
+
+    rows.forEach((row, index) => {
+      console.log(`Row ${index + 1}:`, row);
+      
+      const recordId = row.RecordId || 
+                       row.crc76_app_materialonsiteid || 
+                       row.app_materialonsiteid ||
+                       row.Id ||
+                       row.id ||
+                       '';
+      
+      console.log(`Row ${index + 1} - RecordId:`, recordId);
+      
+      const item = row.ItemDesc || row.crc76_itemdesc || row.ItemDescription || '';
+      const qty = row.ItemQuantity || row.crc76_itemquantity || row.Quantity || 0;
+      const unit = row.ItemUnit || row.crc76_itemunit || row.Unit || 'No';
+      const rate = row.ItemRate || row.crc76_itemrate || row.Rate || 0;
+      const remarks = row.Remarks || row.crc76_remarks || '';
+      
+      const editable = makeEditable;
+      addRow(item, qty, unit, rate, editable, remarks, true, recordId);
+    });
+
+    hasFetchedData = rows.length > 0;
+
+    if (isDraft && hasFetchedData) {
+      clearAllBtn.disabled = true;
+    } else {
+      clearAllBtn.disabled = false;
+    }
+
+    remarksTextarea.value = '';
+    remarksTextarea.readOnly = true;
+    remarksTextarea.placeholder = 'Click a row to view its remarks' + (isDraft ? ' (read-only)' : '');
+    selectedRow = null;
+
+    if (rows.length === 0) {
+      addRow('', '', 'No', '', true, '', false, '');
+    }
+    updateCancelButton();
+  }
+
+  // ============================================================
+  // 15. INIT
+  // ============================================================
+  async function init() {
+    loadingOverlay.classList.add('show');
+
+    try {
+      const data = await fetchMaterialData();
+      populateTableWithData(data);
+      if (data.length > 0) {
+        if (isDraftMode()) {
+          showInfoToast('Loaded ' + data.length + ' existing item(s). Items are read-only in DRAFT mode.');
+        } else {
+          showInfoToast('Loaded ' + data.length + ' existing item(s). All items are editable.');
+        }
+      } else {
+        showInfoToast('No existing data. You can add new items.');
+      }
+      updateCancelButton();
+    } catch (error) {
+      console.error('Error fetching material data:', error);
+      showErrorToast('Could not load existing data. You can still add new items.');
+      addRow('', '', 'No', '', true, '', false, '');
+      hasFetchedData = false;
+      clearAllBtn.disabled = false;
+    } finally {
+      loadingOverlay.classList.remove('show');
+    }
+  }
+
+  // ============================================================
+  // 16. EVENT LISTENERS
+  // ============================================================
+  document.getElementById('addRowBtn').addEventListener('click', function() {
+    const newRow = addRow('', '', 'No', '', true, '', false, '');
+    selectRow(newRow);
+    updateCancelButton();
+  });
+
+  clearAllBtn.addEventListener('click', async function() {
+    const isDraft = isDraftMode();
+    
+    if (isDraft && hasFetchedData) {
+      alert('Cannot clear all because this claim is in DRAFT status with existing records.');
+      return;
+    }
+
+    if (tbody.children.length === 0) return;
+    
+    const rows = tbody.querySelectorAll('tr');
+    const hasFetchedRows = Array.from(rows).some(tr => tr.dataset.isFetched === 'true');
+    const recordIds = Array.from(rows)
+        .filter(tr => tr.dataset.isFetched === 'true')
+        .map(tr => tr.dataset.recordId)
+        .filter(id => id && id !== '');
+    
+    let confirmMsg = 'Clear all items?';
+    if (hasFetchedRows && !isDraft) {
+        confirmMsg = 'This will remove all items including existing database records. Continue?';
+    }
+    
+    if (!confirm(confirmMsg)) return;
+    
+    if (recordIds.length > 0 && !isDraft) {
+        loadingOverlay.classList.add('show');
+        let deletedCount = 0;
+        let failedCount = 0;
+        
+        try {
+            for (const recordId of recordIds) {
+                try {
+                    await deleteMaterialRow(recordId);
+                    deletedCount++;
+                } catch (error) {
+                    console.error('Failed to delete record:', recordId, error);
+                    failedCount++;
+                }
+            }
+            
+            while (tbody.firstChild) {
+                tbody.removeChild(tbody.firstChild);
+            }
+            
+            const newRow = addRow('', '', 'No', '', true, '', false, '');
+            selectRow(newRow);
+            renumberRows();
+            updateTotals();
+            hasFetchedData = false;
+            clearAllBtn.disabled = false;
+            
+            if (failedCount === 0) {
+                showSuccessToast(`All ${deletedCount} item(s) cleared successfully.`);
+            } else {
+                showWarningToast(`Cleared ${deletedCount} item(s). ${failedCount} item(s) failed to delete.`);
+            }
+            
+            clearMaterialSessionStorage();
+            
+            setTimeout(async () => {
+                await refreshData();
+            }, 1000);
+            
+        } catch (error) {
+            console.error('Clear all error:', error);
+            showErrorToast('Failed to clear all items: ' + error.message);
+        } finally {
+            loadingOverlay.classList.remove('show');
+        }
+        return;
+    }
+    
+    while (tbody.firstChild) {
+        tbody.removeChild(tbody.firstChild);
+    }
+    const newRow = addRow('', '', 'No', '', true, '', false, '');
+    selectRow(newRow);
+    renumberRows();
+    updateTotals();
+    hasFetchedData = false;
+    clearAllBtn.disabled = false;
+    
+    clearMaterialSessionStorage();
+    updateCancelButton();
+  });
+
+  remarksTextarea.addEventListener('input', function() {
+    if (selectedRow && selectedRow.dataset.editable === 'true') {
+      selectedRow.dataset.remarks = this.value;
+    }
+  });
+
+// ============================================================
+// 17. SAVE & RETURN - UPDATED SUCCESS MESSAGE
+// ============================================================
+saveBtn.addEventListener('click', async function(e) {
+  e.preventDefault();
+
+  const rows = tbody.querySelectorAll('tr');
+  const newRows = [];
+  const updatedRows = [];
+  let hasNewData = false;
+  let hasUpdatedData = false;
+
+  rows.forEach(tr => {
+    const isNew = tr.dataset.isNew === 'true';
+    const isFetched = tr.dataset.isFetched === 'true';
+    const recordId = tr.dataset.recordId || '';
+
+    const nameInput = tr.querySelector('.item-name-input');
+    const qtyInput = tr.querySelector('.qty-input');
+    const unitSelect = tr.querySelector('.unit-select');
+    const rateInput = tr.querySelector('.rate-input');
+    const amountInput = tr.querySelector('.amount-display');
+
+    const item = nameInput ? nameInput.value.trim() : '';
+    const qty = parseNum(qtyInput ? qtyInput.value : 0);
+    const unit = unitSelect ? unitSelect.value : 'No';
+    const rate = parseNum(rateInput ? rateInput.value : 0);
+    const amount = parseNum(amountInput ? amountInput.value : 0);
+    const remarks = tr.dataset.remarks || '';
+
+    if (item || qty !== 0 || rate !== 0) {
+      const rowData = {
+        ItemDesc: item,
+        ItemQuantity: qty,
+        ItemUnit: unit,
+        ItemRate: rate,
+        ItemTotalAmount: amount,
+        Remarks: remarks
+      };
+
+      if (isNew) {
+        hasNewData = true;
+        newRows.push(rowData);
+      } else if (isFetched && recordId) {
+        hasUpdatedData = true;
+        updatedRows.push({ recordId: recordId, data: rowData });
+      }
+    }
+  });
+
+  if (!hasNewData && !hasUpdatedData) {
+    alert('No changes to save. Please add new items or modify existing ones.');
+    return;
+  }
+
+  loadingOverlay.classList.add('show');
+  saveBtn.disabled = true;
+
+  const now = new Date().toISOString();
+  let savedCount = 0;
+  let updatedCount = 0;
+  let failedCount = 0;
+
+  try {
+    if (hasNewData) {
+      const commonPayload = {
+        ClaimRefNo: claimRefNo,
+        ContractNo: contractNo,
+        Deleted: 'N',
+        DateCreated: now,
+        CreatedBy: contactId,
+        LastModifiedDate: now,
+        LastModifiedBy: contactId
+      };
+
+      for (const row of newRows) {
+        try {
+          const payload = { ...commonPayload, ...row };
+          payload.ItemQuantity = String(payload.ItemQuantity);
+          payload.ItemRate = String(payload.ItemRate);
+          payload.ItemTotalAmount = String(payload.ItemTotalAmount);
+
+          const xhr = new XMLHttpRequest();
+          xhr.open('POST', SAVE_ENDPOINT, true);
+          xhr.setRequestHeader('Content-Type', 'application/json');
+          xhr.withCredentials = false;
+
+          await new Promise((resolve, reject) => {
+            xhr.onload = function() {
+              if (xhr.status >= 200 && xhr.status < 300) {
+                savedCount++;
+                resolve();
+              } else {
+                reject(new Error(`HTTP ${xhr.status}: ${xhr.responseText}`));
+              }
+            };
+            xhr.onerror = function() {
+              reject(new Error('Network error'));
+            };
+            xhr.send(JSON.stringify(payload));
+          });
+        } catch (error) {
+          console.error('Failed to save new row:', error);
+          failedCount++;
+        }
+      }
+    }
+
+    if (hasUpdatedData) {
+      for (const item of updatedRows) {
+        try {
+          await updateMaterialRow(item.recordId, item.data);
+          updatedCount++;
+        } catch (error) {
+          console.error('Failed to update row:', item.recordId, error);
+          failedCount++;
+        }
+      }
+    }
+
+    rows.forEach(tr => {
+      if (tr.dataset.isNew === 'true') {
+        tr.dataset.isNew = 'false';
+      }
+    });
+
+    // 🔽 SIMPLIFIED SUCCESS MESSAGE - Only show one message
+    if (failedCount === 0) {
+      showSuccessToast('Item(s) saved/updated successfully!');
+    } else {
+      showWarningToast('Some items failed to save. Please check the errors.');
+    }
+
+    await refreshData();
+
+    // Check which page to return to
+    const returnToClaimPage = sessionStorage.getItem('returnToClaimPage');
+    const returnToClaimEditPage = sessionStorage.getItem('returnToClaimEditPage');
+
+    //sessionStorage.setItem('returnToClaimPage', 'true');
+    sessionStorage.setItem('returnContractNo', contractNo);
+    sessionStorage.setItem('returnClaimRefNo', claimRefNo);
+    sessionStorage.setItem('newMaterialOnSite', totalDisplay.value);
+
+    // setTimeout(() => {
+    //   const redirectUrl = `/Contract-Claim-Form/?contractNo=${encodeURIComponent(contractNo)}&claimRefNo=${encodeURIComponent(claimRefNo)}`;
+    //   window.location.href = redirectUrl;
+    // }, 1500);
+    setTimeout(() => {
+        let redirectUrl;
+        
+        if (returnToClaimEditPage === 'true') {
+            // Return to Edit page
+            redirectUrl = `/Contract-Claim-Form-Edit/?contractNo=${encodeURIComponent(contractNo)}&claimRefNo=${encodeURIComponent(claimRefNo)}`;
+        } else if (returnToClaimPage === 'true') {
+            // Return to Add/New Claim page
+            redirectUrl = `/Contract-Claim-Form/?contractNo=${encodeURIComponent(contractNo)}&claimRefNo=${encodeURIComponent(claimRefNo)}`;
+        } else {
+            // Default fallback - return to Claim List
+            redirectUrl = `/Contract-Claim`;
+        }
+        
+        window.location.href = redirectUrl;
+    }, 1500);
+
+  } catch (error) {
+    console.error('Save/Update error:', error);
+    showErrorToast('Failed to save/update material data: ' + error.message);
+    loadingOverlay.classList.remove('show');
+    saveBtn.disabled = false;
+  }
+});
+
+  // ============================================================
+  // 18. CANCEL & RETURN
+  // ============================================================
+  function cancelAndReturn() {
+    const rows = tbody.querySelectorAll('tr');
+    let hasData = false;
+    rows.forEach(tr => {
+      const nameInput = tr.querySelector('.item-name-input');
+      const qtyInput = tr.querySelector('.qty-input');
+      const rateInput = tr.querySelector('.rate-input');
+      if (nameInput && nameInput.value.trim() !== '') hasData = true;
+      if (qtyInput && parseFloat(qtyInput.value) > 0) hasData = true;
+      if (rateInput && parseFloat(rateInput.value) > 0) hasData = true;
+    });
+    
+    if (!hasData || rows.length === 0 || (rows.length === 1 && !hasData)) {
+      clearMaterialSessionStorage();
+    }
+
+    // Check which page to return to
+    const returnToClaimPage = sessionStorage.getItem('returnToClaimPage');
+    const returnToClaimEditPage = sessionStorage.getItem('returnToClaimEditPage');
+    
+    //sessionStorage.setItem('returnToClaimPage', 'true');
+    sessionStorage.setItem('returnContractNo', contractNo);
+    sessionStorage.setItem('returnClaimRefNo', claimRefNo);
+    
+    // const redirectUrl = `/Contract-Claim-Form/?contractNo=${encodeURIComponent(contractNo)}&claimRefNo=${encodeURIComponent(claimRefNo)}`;
+    // window.location.href = redirectUrl;
+
+    let redirectUrl;
+    
+    if (returnToClaimEditPage === 'true') {
+        // Return to Edit page
+        redirectUrl = `/Contract-Claim-Form-Edit/?contractNo=${encodeURIComponent(contractNo)}&claimRefNo=${encodeURIComponent(claimRefNo)}`;
+    } else if (returnToClaimPage === 'true') {
+        // Return to Add/New Claim page
+        redirectUrl = `/Contract-Claim-Form/?contractNo=${encodeURIComponent(contractNo)}&claimRefNo=${encodeURIComponent(claimRefNo)}`;
+    } else {
+        // Default fallback - return to Claim List
+        redirectUrl = `/Contract-Claim`;
+    }
+    
+    window.location.href = redirectUrl;
+
+  }
+
+  // ============================================================
+  // 19. KEYBOARD SHORTCUT
+  // ============================================================
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter' && e.target.closest('.table input, .table select')) {
+      const tr = e.target.closest('tr');
+      if (tr && tr === tbody.lastChild) {
+        const rateInput = tr.querySelector('.rate-input');
+        if (e.target === rateInput || e.target.closest('.table')) {
+          if (e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'BUTTON') {
+            e.preventDefault();
+            const newRow = addRow('', '', 'No', '', true, '', false, '');
+            selectRow(newRow);
+            const inp = newRow.querySelector('.item-name-input');
+            if (inp) inp.focus();
+          }
+        }
+      }
+    }
+  });
+
+  // ============================================================
+  // 20. START
+  // ============================================================
+  init();
+
+  console.log('✅ Material On Site ready with fixed row numbering.');
+  console.log('📌 Contract:', contractNo, 'Claim:', claimRefNo);
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

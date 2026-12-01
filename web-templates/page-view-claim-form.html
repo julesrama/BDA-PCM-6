@@ -1,0 +1,124 @@
+ {% assign claimRef = request.params.ref %}
+
+{% if claimRef %}
+   {% fetchxml claimDetails %}
+   <fetch top="1">
+       <entity name="crc76_app_claimmasters">
+           <attribute name="crc76_contractno"/>
+           <attribute name="crc76_claimrefno"/>
+           <attribute name="crc76_claimseq"/>
+           <attribute name="crc76_claimamount"/>
+           <attribute name="crc76_submitdate"/>
+           <attribute name="crc76_status"/>
+           <attribute name="crc76_claimfrom"/>
+           <attribute name="crc76_claimto"/>
+           <attribute name="crc76_claimdesc"/>
+           <attribute name="crc76_finalclaim"/>
+           <attribute name="crc76_companyname"/>
+           <attribute name="crc76_companyno"/>
+           <filter>
+               <condition attribute="crc76_claimrefno" operator="eq" value="{{ claimRef }}"/>
+           </filter>
+       </entity>
+   </fetch>
+{% endfetchxml %}
+
+{% if claimDetails.results.entities.size > 0 %}
+   {% assign claim = claimDetails.results.entities[0] %}
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>View Contract Claim</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
+</head>
+<body>
+  <div class="container mt-4">
+    <h2 class="mb-4">View Claim - {{ claim.crc76_claimrefno }}</h2>
+
+    <div class="row">
+      <!-- Left Column -->
+      <div class="col-md-6">
+        <div class="mb-3">
+          <label class="form-label">Contract No.</label>
+          <input type="text" class="form-control" value="{{ claim.crc76_contractno }}" disabled/>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label">Claim Sequence</label>
+          <input type="text" class="form-control" value="{{ claim.crc76_claimseq}}" disabled/>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label">Date Submitted</label>
+          <input type="text" class="form-control" value="{{ claim.crc76_submitdate | date:'%d-%m-%Y' }}" disabled/>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label">Claim Period From</label>
+          <input type="text" class="form-control" value="{{ claim.crc76_claimfrom | date:'%d-%m-%Y' }}" disabled/>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label">Claim Period To</label>
+          <input type="text" class="form-control" value="{{ claim.crc76_claimto | date:'%d-%m-%Y' }}" disabled/>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label">Total Claim Amount</label>
+          <input type="text" class="form-control" value="{{ claim.crc76_claimamount }}" disabled/>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label">Claim Description</label>
+          <textarea class="form-control" rows="2" disabled>{{ claim.crc76_claimdesc }}</textarea>
+        </div>
+      </div>
+
+      <!-- Right Column -->
+      <div class="col-md-6">
+        <div class="mb-3">
+          <label class="form-label">Claim Ref No.</label>
+          <input type="text" class="form-control" value="{{ claim.crc76_claimrefno }}" disabled/>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label">Company Name</label>
+          <input type="text" class="form-control" value="{{ claim.crc76_companyname }}" disabled/>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label">Company No.</label>
+          <input type="text" class="form-control" value="{{ claim.crc76_companyno }}" disabled/>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label">Status</label>
+          <input type="text" class="form-control" value="{{ claim.crc76_status }}" disabled/>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label">Type of Claim</label>
+          <input type="text" class="form-control"
+                 value="{% if claim.crc76_finalclaim == 'Y' %}Final Claim{% else %}Interim Claim{% endif %}" 
+                 disabled/>
+        </div>
+      </div>
+    </div>
+
+    <div class="mt-4">
+      <a href="/Contract-Claim" class="btn btn-secondary">Back to Claims</a>
+    </div>
+  </div>
+</body>
+</html>
+
+{% else %}
+<p class="alert alert-warning">No claim found for reference: {{ claimRef }}</p>
+{% endif %}
+
+{% else %}
+<p class="alert alert-danger">No claim reference provided.</p>
+{% endif %}

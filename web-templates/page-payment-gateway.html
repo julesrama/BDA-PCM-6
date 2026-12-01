@@ -1,0 +1,286 @@
+ <!--
+  app_tender_master
+-->
+{% assign contactId = user.id %}
+
+{% fetchxml vendor %}
+<fetch top="1">
+  <entity name="crc76_app_vendor_master_trx">
+    <attribute name="crc76_companyname" />
+    <attribute name="crc76_companyno" />
+    <attribute name="crc76_contactid" />
+    <attribute name="crc76_app_vendor_master_trxid" />
+    <filter>
+      <condition attribute="crc76_contactid" operator="eq" value="{{ contactId }}" />
+    </filter>
+  </entity>
+</fetch>
+{% endfetchxml %}
+
+{% assign vendorSize = vendor.results.entities.size %}
+
+{% fetchxml tenders %}
+  <fetch>
+    <entity name="crc76_app_tender_master">
+      <attribute name="crc76_externalprimarykey" />
+      <attribute name="crc76_tenderid" />
+      <attribute name="crc76_tenderno" />
+      <attribute name="crc76_tendername" />
+      <attribute name="crc76_tenderpublishdate" />
+      <attribute name="crc76_tenderdocdeadline" />
+      <attribute name="crc76_tenderdocfee" />
+      <attribute name="crc76_tenderclosingdate" />
+      <filter>
+        <condition attribute="crc76_tenderstatus" operator="eq" value="APPROVED" />
+        <condition attribute="crc76_published" operator="eq" value="Y" />
+      </filter>
+      <order attribute="crc76_tenderpublishdate" descending="true" />
+    </entity>
+  </fetch>
+{% endfetchxml %}
+
+{% fetchxml qualifications %}
+  <fetch>
+    <entity name="crc76_app_tender_master_qualification">
+      <attribute name="crc76_tenderid" />
+      <attribute name="crc76_requirementtype" />
+      <attribute name="crc76_class" />
+      <attribute name="crc76_head" />
+      <attribute name="crc76_subhead" />
+      <attribute name="crc76_bumiputera" />
+    </entity>
+  </fetch>
+{% endfetchxml %}
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Select Payment Method</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <!-- Bootstrap CSS -->
+  <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css">
+
+  <style>
+    body {
+      background-color: #f5f9f6;
+    }
+    .payment-card {
+      max-width: 600px;
+      margin: 3rem auto;
+      box-shadow: 0 0 15px rgba(0,0,0,0.1);
+      border-radius: 12px;
+      padding-top: 1rem;
+    }
+    .card-header {
+      background-color: #6db96b;
+      color: white;
+      font-weight: bold;
+      font-size: 1.3rem;
+      text-align: center;
+      padding-top: 1rem;
+      padding-bottom: 1rem;
+    }
+    .btn-spay {
+      background-color: #ff7a00;
+      color: white;
+      border: none;
+      transition: all 0.2s ease-in-out;
+    }
+    .btn-epay {
+      background-color: #3073a9;
+      color: white;
+      border: none;
+      transition: all 0.2s ease-in-out;
+    }
+    .btn-spay:hover {
+      background-color: #e56e00;
+      color: white;
+    }
+    .btn-epay:hover {
+      background-color: #265d89;
+      color: white;
+    }
+    .btn-payment {
+      font-size: 1.1rem;
+      padding: 12px;
+      width: 100%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+    }
+
+    /* ✅ Loading Overlay (hidden by default) */
+    #loadingOverlay {
+      display: none; /* hidden initially */
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      background: rgba(0,0,0,0.5);
+      z-index: 9999;
+      align-items: center;
+      justify-content: center;
+      color: white;
+      font-size: 1.5rem;
+      flex-direction: column;
+    }
+    
+    .disabled-btn {
+      opacity: 0.5;
+      cursor: not-allowed;
+      position: relative;
+    }
+
+    .disabled-btn:hover::after {
+      content: "CURRENTLY UNAVAILABLE";
+      position: absolute;
+      top: -35px;
+      left: 50%;
+      transform: translateX(-50%);
+      background-color: rgba(0, 0, 0, 0.8);
+      color: #fff;
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      white-space: nowrap;
+      z-index: 1000;
+    }
+
+    .disabled-btn:active {
+      pointer-events: none;
+    }
+
+  </style>
+</head>
+
+<body>
+
+  <div class="card payment-card">
+    <div class="card-header">
+      Choose Payment Method
+    </div>
+    <div class="card-body text-center">
+      <p id="tenderInfo" class="mb-4">
+        Loading tender details...
+      </p>
+
+      <div class="d-grid gap-2">
+        <a id="spayBtn" class="btn btn-payment btn-spay mb-2">🏦 <span>Pay with SPayGlobal</span></a>
+        <a id="epayBtn" class="btn btn-payment btn-epay disabled-btn">💳 <span>Online Banking</span></a>
+      </div>
+    </div>
+  </div>
+
+  <!-- ✅ Loading Overlay -->
+  <div id="loadingOverlay">
+    <div class="spinner-border text-light" role="status" style="width: 3rem; height: 3rem;"></div>
+    <p class="mt-3">Processing your payment, please wait...</p>
+  </div>
+
+<script>
+  const params = new URLSearchParams(window.location.search);
+  const tenderNo = params.get('tenderNo');
+  const amount = params.get('fee');
+  const ptenderID = params.get('tenderID');
+  const compID= "{{ vendor.results.entities[0].crc76_companyno }}";
+  const companyName = "{{ vendor.results.entities[0].crc76_companyname }}";
+  const contactId = "{{ contactId }}";  // injected from Liquid
+
+  // Flow URL
+  //const FLOW_URL = "https://prod-14.southeastasia.logic.azure.com:443/workflows/28becf54452d46028d9970de5d0cec21/triggers/manual/paths/invoke?api-version=2016-06-01&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=ravZfHUZ_DKVUPsVlWrz_eDKFMnxZ7D8zhS_F-_e_aA";
+  //insert-into-docPurchase flow
+  const FLOW_URL = "https://27ea11edbb8cefab9397b401e9b670.96.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/140bb81d24664504aa5fa28ff4c38377/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=yBxPBPgXDVJdNaaCuWugtAqTD-D1X3VYRHy2FuyN0h0";
+
+  function showLoading() {
+    document.getElementById("loadingOverlay").style.display = "flex";
+  }
+  function hideLoading() {
+    document.getElementById("loadingOverlay").style.display = "none";
+  }
+
+      async function createPaymentRecord(compID, tenderNo, amount, paymentMode) {
+      try {
+        const entity = {
+          tenderRefNo: tenderNo,
+          tenderID: ptenderID,
+          vendorName: companyName,
+          companyID: compID,
+          docPurcDate: new Date().toISOString(),
+          userID: contactId,
+          docPurcAmt: parseFloat(amount),
+          paymentMode: paymentMode,
+          paymentStatus: "PENDING",
+          deleted: "N",
+          active: "Y",
+          createdBy: contactId,
+          createdDate: new Date().toISOString(),
+          lastModifiedBy: contactId,
+          lastModifiedDate: new Date().toISOString()
+        };
+
+        const res = await fetch(FLOW_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(entity)
+        });
+
+        const data = await res.json();
+        console.log("Flow response:", data);
+
+        if (res.ok && data?.recordId) {
+          console.log("✅ Record created successfully:", data.recordId);
+          return data.recordId;
+        } else {
+          console.error("❌ Flow error:", res.status, await res.text());
+          return null;
+        }
+      } catch (err) {
+        console.error("❌ Exception calling Flow:", err);
+        return null;
+      }
+    }
+
+
+  // Update UI
+  const infoElement = document.getElementById('tenderInfo');
+  if (tenderNo && amount) {
+    infoElement.innerHTML = `
+      <strong>Tender No:</strong> ${tenderNo}<br/>
+      <strong>Fee:</strong> RM ${amount}
+    `;
+
+    document.getElementById('spayBtn').addEventListener("click", async (e) => {
+      e.preventDefault();
+      showLoading();
+      const recordId  = await createPaymentRecord(compID, tenderNo, amount, "SPay Global");
+      if (recordId ) {
+        window.location.href = `/SPay-Global?tenderNo=${tenderNo}&fee=${amount}&companyNo=${compID}&recordId=${recordId}`;
+      } else {
+        hideLoading();
+        alert("❌ Fail to make payment. Please try again later.");
+      }
+    });
+
+    document.getElementById('epayBtn').addEventListener("click", async (e) => {
+      e.preventDefault();
+      showLoading();
+      const recordId  = await createPaymentRecord(compID, tenderNo, amount, "Online Banking");
+      if (recordId ) {
+        window.location.href = `/ePay-Now?tenderNo=${tenderNo}&fee=${amount}&companyNo=${compID}&recordId=${recordId}`;
+      } else {
+        hideLoading();
+        alert("❌ Fail to make payment. Please try again later.");
+      }
+    });
+
+  } else {
+    infoElement.textContent = "Missing tender information. Please return to the Tender Advertisement page.";
+    document.getElementById('spayBtn').style.display = "none";
+    document.getElementById('epayBtn').style.display = "none";
+  }
+</script>
+
+</body>
+</html>

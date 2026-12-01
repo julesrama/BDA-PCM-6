@@ -1,0 +1,133 @@
+ {% fetchxml qualifications %}
+  <fetch>
+    <entity name="crc76_app_tender_master_qualification">
+      <attribute name="crc76_tenderid" />
+      <attribute name="crc76_requirementtype" />
+      <attribute name="crc76_class" />
+      <attribute name="crc76_head" />
+      <attribute name="crc76_subhead" />
+      <attribute name="crc76_bumiputera" />
+      <filter>
+        <condition attribute="crc76_deleted" operator="eq" value="N" />
+      </filter> 
+    </entity>
+  </fetch>
+  {% endfetchxml %}
+
+
+  {% fetchxml tnders %}
+  <fetch>
+    <entity name="crc76_app_tender_master">
+      <attribute name="crc76_externalprimarykey" /> 
+      <attribute name="crc76_tenderno" />
+      <attribute name="crc76_tendername" />
+      <attribute name="crc76_tenderpublishdate" />
+      <attribute name="crc76_tenderdocdeadline" />
+      <attribute name="crc76_tenderdocfee" />
+      <attribute name="crc76_tenderclosingdate" />
+
+      <filter>
+        <condition attribute="crc76_tenderstatus" operator="eq" value="APPROVED" />
+        <condition attribute="crc76_published" operator="eq" value="Y" />
+      </filter>
+      <order attribute="crc76_tenderpublishdate" descending="true" />     
+    </entity>
+  </fetch>
+  {% endfetchxml %}
+
+ 
+
+<div class="container">
+  <h1 class="display-4">Tender/Quotation Advertisement</h1>
+  <p>
+    1. Tender sebutharga adalah dipelawa daripada kontraktor-kontraktor yang berdaftar seperti di butir pendaftaran yang masih 
+    dalam tempoh perakuan untuk kerja / bekalan seperti dalam jadual berikut:
+  </p>
+  
+
+  
+  <table class="table table-bordered">
+
+    <thead class="table-dark">
+      <tr>
+        <th>Published Date</th>
+        <th>Tender/Quotation No. <br/> Tender Name</th>
+        <th>Document Fee <br/> Deadline To Collect </th>
+        <th>Qualification <br/> Requirements</th>
+        <th>Closing Date</th>
+      </tr>
+    </thead>
+
+      <tbody>
+      {% for tnder in tnders.results.entities %}
+        {% assign tenderId = tnder.crc76_externalprimarykey %}
+        {% assign qualificationsList = "" %}
+
+        {% for qualified in qualifications.results.entities %}
+          {% if qualified.crc76_tenderid == tenderId %}
+            {% capture oneQualification %}
+              {{ qualified.crc76_requirementtype }} Registration<br />
+              {% if qualified.crc76_requirementtype == "UPKJ" %}
+                Class: {{ qualified.crc76_class }}<br />
+                Head: {{ qualified.crc76_head }}<br />
+                Subhead: {{ qualified.crc76_subhead }}<br />
+              {% elsif qualified.crc76_requirementtype == "CIDB" %}
+                Grade: {{ qualified.crc76_class }}<br />
+                Category: {{ qualified.crc76_head }}<br />
+                Specialty: {{ qualified.crc76_subhead }}<br />
+              {% else %}
+                Class/Grade: {{ qualified.crc76_class }}<br />
+                Head/Category: {{ qualified.crc76_head }}<br />
+                Subhead/Specialty: {{ qualified.crc76_subhead }}<br />
+              {% endif %}
+              Bumiputera: {{ qualified.crc76_bumiputera }}<br /><br />
+            {% endcapture %}
+            {% assign qualificationsList = qualificationsList | append: oneQualification %}
+          {% endif %}
+        {% endfor %}
+
+        <tr>
+          <td>{{ tnder.crc76_tenderpublishdate | date: "dd/MM/yyyy" }}</td>
+          <td>
+            {{ tnder.crc76_tenderno }} <br/>
+            {{ tnder.crc76_tendername }}
+          </td>
+          <td>
+            RM {{ tnder.crc76_tenderdocfee }} <br/> 
+            {{ tnder.crc76_tenderdocdeadline | date: "dd/MM/yyyy" }}
+          </td>
+          <td>{{ qualificationsList }}</td>
+          <td>{{ tnder.crc76_tenderclosingdate | date: "dd/MM/yyyy" }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+
+  </table>
+
+
+  <p>
+    2. Sijil Pendaftaran yang berkaitan (UPKJ / CIDB) atau surat kelulusan pendaftaran bagi sijil yang berkenaan hendaklah 
+    ditunjukkan sebelum dokumen tender / sebutharga.
+  </p>
+
+  <p>
+    3. Dokumen tender / sebutharga yang diperolehi di Bahagian Kontrak, Tingkat 3, Lembaga Kemajuan Bintulu, Jalan Tanjong 
+    Kidurong, Wisma Bintulu, dengan menjelaskan bayaran dokumen yang berkaitan.
+  </p>
+
+  <p>
+    4. Dokumen tender / sebutharga yang telah lengkap diisi hendaklah dimasukkan ke dalam peti tender di Bahagian Kontrak di alamat 
+    tersebut di atas tidak lewat dari jam 12.00 tengah hari pada tarikh yang dinyatakan.
+  </p>
+
+  <p>
+    5. Kontraktor adalah digalakkan untuk mengemukakan dokumen tender / sebutharga yang telah lengkap diisi lebih awal dari 
+    tarikh dan masa tutup yang ditetapkan untuk mengelakkan kesukaran dan kesulitan.
+  </p>
+
+  <p>
+    6. Lembaga Kemajuan Bintulu tidak teringat untuk menerima tender / sebutharga atau di mana-mana tender / sebutharga.
+  </p>
+
+
+</div>

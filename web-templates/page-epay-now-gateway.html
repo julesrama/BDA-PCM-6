@@ -1,0 +1,280 @@
+ <!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>SPay Global</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Bootstrap CSS -->
+  <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css">
+
+  <style>
+    body {
+        font-family: Arial, sans-serif;
+        background-color: #f8f9fa;
+        margin: 0;
+        padding: 0;
+    }
+    /* Center only the payment content, without breaking Power Pages header/footer */
+    .payment-wrapper {
+        display: flex;
+        justify-content: center;
+        padding: 40px 15px;
+    }
+    .payment-container {
+        background: #fff;
+        padding: 30px;
+        border-radius: 12px;
+        box-shadow: 0px 0px 20px rgba(0, 191, 255, 0.8);
+        text-align: center;
+        width: 100%;
+        max-width: 500px;
+    }
+    .payment-banner img {
+        width: 100%;            /* fill the container width */
+        max-height: 120px;      /* optional: control height */
+        object-fit: cover;      /* crop if taller than box */
+        border-radius: 12px 12px 0 0; /* match rounded corners at top only */
+        display: block;         /* remove inline spacing */
+    }
+    #paymentInfo {
+        font-size: 16px;
+        margin-bottom: 20px;
+        text-align: left;
+    }
+    #qrContainer img {
+        max-width: 250px;
+        border: 4px solid #ddd;
+        border-radius: 10px;
+    }
+    #statusMessage {
+        margin-top: 20px;
+        font-size: 16px;
+        line-height: 1.5;
+        color: #4d772d;
+    }
+    a {
+        color: #4d772d;
+        text-decoration: none;
+    }
+    a:hover {
+        text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+
+<div class="payment-wrapper">
+    <div class="payment-container">
+        <div class="payment-banner"> <img src="/Buy-Tender/epaynowpaint.png" alt="Logo"> </div>
+        <div id="paymentInfo"></div>
+        <div id="qrContainer" style="margin-top: 20px;"></div>
+        <div id="statusMessage" style="margin-top: 20px; color: green;"></div>
+    </div>
+</div>
+
+<!-- Your script -->
+<script>
+let paymentRecordId = null;
+
+async function createPaymentRecord(companyNo, tenderNo, amount) {
+  try {
+    const entity = {
+      crc76_companyid: companyNo,        // company ID column
+      crc76_tenderrefno: tenderNo,       // tender reference
+      crc76_docpurcamt: amount,          // document purchase amount
+      crc76_paymentmode: "SPay Global",  // fixed value
+      crc76_paymentstatus: "PENDING"     // initial status
+    };
+
+    const res = await fetch("/_api/app_tender_master_docpurchases", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "OData-MaxVersion": "4.0",
+        "OData-Version": "4.0",
+        "Accept": "application/json"
+      },
+      body: JSON.stringify(entity)
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      paymentRecordId = data.crc76_externalprimarykey; // GUID primary key
+      console.log("✅ Payment record created with GUID:", paymentRecordId);
+    } else {
+      console.error("❌ Error creating payment record:", await res.text());
+    }
+  } catch (error) {
+    console.error("❌ Error creating payment record:", error);
+  }
+}
+
+
+async function updatePaymentRecord(status) {
+  if (!paymentRecordId) return;
+  try {
+    await fetch(`/_api/app_tender_master_docpurchases(${paymentRecordId})`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "OData-MaxVersion": "4.0",
+        "OData-Version": "4.0",
+        "Accept": "application/json"
+      },
+      body: JSON.stringify({ crc76_paymentstatus: status })
+    });
+    console.log("✅ Payment record updated to", status);
+  } catch (error) {
+    console.error("❌ Error updating payment record:", error);
+  }
+}
+
+
+async function initiatePayment() {
+  const params = new URLSearchParams(window.location.search);
+  const tenderNo = params.get('tenderNo');
+  const fee = params.get('fee');
+  const companyNo = params.get('companyNo');
+
+  if (!tenderNo || !fee || !companyNo) {
+    document.getElementById("paymentInfo").innerText = "Missing payment details.";
+    return;
+  }
+
+  document.getElementById("paymentInfo").innerHTML = `
+    <strong>Company No:</strong> ${companyNo}<br/>
+    <strong>Tender No:</strong> ${tenderNo}<br/>
+    <strong>Fee:</strong> RM ${fee}
+  `;
+
+  await createPaymentRecord(companyNo, tenderNo, fee);
+
+  const res = await fetch('https://da65da361a49.ngrok-free.app/spay-api/PayAPI.php', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tenderNo, amount: fee })
+  });
+
+//   const res = await fetch('https://70cd8a9cb9ef.ngrok-free.app/spay-api/PayAPI.php', {
+//   method: 'POST',
+//   headers: { 
+//     'Content-Type': 'application/json',
+//     "Authorization": "Basic " + btoa("myapi:secret123") // ngrok Basic Auth
+//   },
+//   body: JSON.stringify({ tenderNo, amount: fee })
+// });
+
+
+  const data = await res.json();
+  console.log("PayAPI Response:", data);
+
+  if (data && data.QRImageURL) {
+    document.getElementById('qrContainer').innerHTML =
+      `<img src="${data.QRImageURL}" alt="QR Code" />`;
+
+    document.getElementById('statusMessage').innerText = "Scan this QR code to pay via SPay Global.";
+    pollPaymentStatus(data.orderNo, data.merOrderNo);
+  } else {
+    document.getElementById('statusMessage').innerText = "Failed to generate QR code.";
+  }
+}
+
+// async function pollPaymentStatus(orderNo, merOrderNo) {
+//   let attempts = 0;
+//   const interval = setInterval(async () => {
+//     attempts++;
+//     try {
+//       const res = await fetch(`https://8f3d5bab2ae2.ngrok-free.app/spay-api/Status.php?orderNo=${orderNo}&merOrderNo=${merOrderNo}`);
+//       const statusData = await res.json();
+
+//       console.log("Payment status:", statusData.status);
+
+//       if (statusData.status === "SUCCESS" || statusData.status === "FAIL") {
+//         clearInterval(interval);
+//         await updatePaymentRecord(statusData.status);
+//         alert(`Payment ${statusData.status}`);
+//         window.location.href = "/page-buy-tender.html";
+//         window.open(`/page-payment-receipt.html?recordId=${paymentRecordId}`, "_blank");
+//       }
+//     } catch (err) {
+//       console.error("Error checking status:", err);
+//     }
+//     if (attempts > 30) {
+//       clearInterval(interval);
+//       alert("Payment status check timed out.");
+//     }
+//   }, 6000);
+// }
+
+async function pollPaymentStatus(orderNo, merOrderNo) {
+  // Display on screen for easy copy
+  document.getElementById("statusMessage").innerHTML = `
+    <p><strong>Order No:</strong> ${orderNo}</p>
+    <p><strong>MerOrder No:</strong> ${merOrderNo}</p>
+
+    <p>Waiting for payment...</p>
+  `;
+    //   <p><strong>Status.php URL:</strong> 
+    //   <a href="https://05003be3ac05.ngrok-free.app/spay-api/Status.php?orderNo=${encodeURIComponent(orderNo)}&merOrderNo=${encodeURIComponent(merOrderNo)}" target="_blank">
+    //     Click to open
+    //   </a>
+    // </p>;
+
+  console.log("OrderNo:", orderNo);
+  console.log("MerOrderNo:", merOrderNo);
+
+  const statusUrl = `https://da65da361a49.ngrok-free.app/spay-api/Status.php?orderNo=${encodeURIComponent(orderNo)}&merOrderNo=${encodeURIComponent(merOrderNo)}`;
+  console.log("Status.php URL:", statusUrl);
+
+  let attempts = 0;
+  const interval = setInterval(async () => {
+    attempts++;
+    try {
+      // ✅ Only skipping ngrok browser warning now
+      const res = await fetch(statusUrl, {
+        headers: {
+          "ngrok-skip-browser-warning": "true"
+        }
+      });
+
+      const textResponse = await res.text();
+      console.log("Raw Status.php Response:", textResponse);
+
+      let statusData;
+      try {
+        statusData = JSON.parse(textResponse);
+      } catch (parseErr) {
+        console.error("Failed to parse JSON from Status.php", parseErr);
+        return;
+      }
+
+      const cleanStatus = (statusData.status || "").toString().trim().toUpperCase();
+      console.log("Clean Status:", cleanStatus);
+
+      if (cleanStatus === "SUCCESS" || cleanStatus === "FAIL") {
+        clearInterval(interval);
+        await updatePaymentRecord(cleanStatus);
+        alert(`Payment ${cleanStatus}`);
+        window.location.href = "/Buy-Tender/";
+        window.open(`/Payment-Receipt?recordId=${paymentRecordId}`, "_blank");
+      }
+    } catch (err) {
+      console.error("Error checking status:", err);
+    }
+
+    if (attempts > 30) {
+      clearInterval(interval);
+      alert("Payment status check timed out.");
+    }
+  }, 6000);
+}
+
+
+
+
+
+document.addEventListener('DOMContentLoaded', initiatePayment);
+</script> 
+
+</body>
+</html>

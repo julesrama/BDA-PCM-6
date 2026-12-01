@@ -1,0 +1,443 @@
+{% assign user = user %}
+{% if user %}
+{% assign contactId = user.id %}
+
+    {% comment %} 1. Vendor master {% endcomment %}
+    {% fetchxml vendor %}
+    <fetch top="1">
+        <entity name="crc76_app_vendor_master_trx">
+            <attribute name="crc76_app_vendor_master_trxid" />
+            <attribute name="crc76_contactid" />
+            <attribute name="crc76_companyno" />
+            <attribute name="crc76_vendorstatus" />
+            <filter>
+                <condition attribute="crc76_contactid" operator="eq" value="{{ contactId }}" />
+                <condition attribute="crc76_deleted" operator="eq" value="N" />
+            </filter>
+        </entity>
+    </fetch>
+    {% endfetchxml %}
+
+    {% assign vendorSize = vendor.results.entities.size %}
+    {% assign companyNo = "" %}
+    {% assign vendorStatus = "" %}
+    {% if vendorSize > 0 %}
+        {% assign companyNo = vendor.results.entities[0].crc76_companyno %}
+        {% assign vendorStatus = vendor.results.entities[0].crc76_vendorstatus %}
+    {% endif %}
+
+    {% comment %} 2. Vendor registrations {% endcomment %}
+    {% fetchxml regs %}
+    <fetch>
+        <entity name="crc76_app_vendor_registrations">
+            <attribute name="crc76_regstatus" />
+            <filter>
+                <condition attribute="crc76_contactid" operator="eq" value="{{ contactId }}" />
+                {% if companyNo and companyNo != "" %}
+                <condition attribute="crc76_companyno" operator="eq" value="{{ companyNo }}" />
+                {% endif %}
+                <condition attribute="crc76_deleted" operator="eq" value="N" />
+            </filter>
+        </entity>
+    </fetch>
+    {% endfetchxml %}
+
+    {% comment %} 3. Portal users {% endcomment %}
+    {% fetchxml pUsers %}
+    <fetch>
+        <entity name="crc76_app_portal_user">
+            <attribute name="crc76_userstatus" />
+            <filter>
+                <condition attribute="crc76_contactid" operator="eq" value="{{ contactId }}" />
+                {% if companyNo and companyNo != "" %}
+                <condition attribute="crc76_companyno" operator="eq" value="{{ companyNo }}" />
+                {% endif %}
+                <condition attribute="crc76_deleted" operator="eq" value="N" />
+            </filter>
+        </entity>
+    </fetch>
+    {% endfetchxml %}
+
+    {% comment %} 4. User master {% endcomment %}
+    {% fetchxml uMaster %}
+    <fetch top="1">
+        <entity name="crc76_app_user_master">
+            <attribute name="crc76_app_user_masterid" />
+            <attribute name="crc76_userstatus" /> <!-- REPLACE with the real status column, or remove -->
+            <filter>
+                <condition attribute="crc76_contactid" operator="eq" value="{{ contactId }}" />
+                {% if companyNo and companyNo != "" %}
+                <condition attribute="crc76_companyno" operator="eq" value="{{ companyNo }}" />
+                {% endif %}
+                <condition attribute="crc76_deleted" operator="eq" value="N" />
+            </filter>
+        </entity>
+    </fetch>
+    {% endfetchxml %}
+
+    {% assign userMasterSize = uMaster.results.entities.size %}
+    {% assign userMasterStatus = "" %}
+    {% if userMasterSize > 0 %}
+        {% assign userMasterStatus = uMaster.results.entities[0].crc76_userstatus %}
+    {% endif %}
+
+    {% comment %} Status values: REPLACE with your real values (text label or number) {% endcomment %}
+    {% assign approvedValue = "Approved" %}
+    {% assign submittedValue = "Submitted" %}
+
+    {% comment %} Loop all registrations {% endcomment %}
+    {% assign regApproved = true %}
+    {% assign regSubmitted = true %}
+    {% for r in regs.results.entities %}
+        {% if r.crc76_regstatus != approvedValue %}{% assign regApproved = false %}{% endif %}
+        {% if r.crc76_regstatus != submittedValue %}{% assign regSubmitted = false %}{% endif %}
+    {% endfor %}
+    {% if regs.results.entities.size == 0 %}
+        {% assign regApproved = false %}
+        {% assign regSubmitted = false %}
+    {% endif %}
+
+    {% comment %} Loop all portal users {% endcomment %}
+    {% assign puApproved = true %}
+    {% assign puSubmitted = true %}
+    {% for p in pUsers.results.entities %}
+        {% if p.crc76_userstatus != approvedValue %}{% assign puApproved = false %}{% endif %}
+        {% if p.crc76_userstatus != submittedValue %}{% assign puSubmitted = false %}{% endif %}
+    {% endfor %}
+    {% if pUsers.results.entities.size == 0 %}
+        {% assign puApproved = false %}
+        {% assign puSubmitted = false %}
+    {% endif %}
+
+    {% comment %}
+        registerMode: open (clickable to form) | approved (alert) | submitted (confirm, then redirect)
+        Button is always "open" if the user is not in vendor master trx or not in user master.
+    {% endcomment %}
+    {% assign registerMode = "open" %}
+
+    {% if vendorSize > 0 and userMasterSize > 0 %}
+        {% if vendorStatus == approvedValue and userMasterStatus == approvedValue and regApproved and puApproved %}
+            {% assign registerMode = "approved" %}
+        {% elsif vendorStatus == submittedValue and userMasterStatus == submittedValue and regSubmitted and puSubmitted %}
+            {% assign registerMode = "submitted" %}
+        {% endif %}
+    {% endif %}
+
+    {% comment %} DEBUG: uncomment once to see the raw status values
+    <pre>vendor={{ vendorStatus }} | userMaster={{ userMasterStatus }} | regs={{ regs.results.entities.size }} | portalUsers={{ pUsers.results.entities.size }}</pre>
+    {% endcomment %}
+
+    <div class="container text-center" style="margin-top: 50px;">
+        <h1 class="mb-4">Welcome {{ user.fullname }}!</h1>
+        <p class="lead">Not sure where to go next?</p>
+        <p>Choose one of the options below:</p>
+
+        <div style="margin-top: 40px;">
+            {% if vendorSize > 0 %}
+
+                {% if registerMode == "approved" %}
+                    <button class="btn btn-secondary btn-lg" style="margin: 10px;"
+                            onclick="alert('Your company has registered with us.')">
+                        Register now!
+                    </button>
+                {% elsif registerMode == "submitted" %}
+                    <button class="btn btn-primary btn-lg" style="margin: 10px;"
+                            onclick="if (confirm('Your application is awaiting for BDA approval. Continue to review?')) { window.location.href = '/Vendor-Details-Form'; }">
+                        Register now!
+                    </button>
+                {% else %}
+                    <a href="/Vendor-Details-Form" class="btn btn-primary btn-lg" style="margin: 10px;">
+                        Register now!
+                    </a>
+                {% endif %}
+
+                <a href="/Main-Menu" class="btn btn-primary btn-lg" style="margin: 10px;">
+                    Go to Main Menu
+                </a>
+
+            {% else %}
+                <a href="/Vendor-Details-Form" class="btn btn-primary btn-lg" style="margin: 10px;">
+                    Register now!
+                </a>
+
+                <button class="btn btn-secondary btn-lg" style="margin: 10px;"
+                        onclick="alert('Your company has not registered with us.')">
+                    Go to Main Menu
+                </button>
+            {% endif %}
+        </div>
+
+        <div style="height: 300px; visibility: hidden;"></div>
+    </div>
+
+    <!-- Custom Leave Site Confirmation Modal -->
+    <div id="leaveSiteModal"
+         style="display: none;
+                position: fixed;
+                z-index: 99999;
+                top: 0;
+                left: 0;
+                width: 100%;
+                height: 100%;
+                background: rgba(0, 0, 0, 0.55);
+                align-items: center;
+                justify-content: center;">
+
+        <div role="dialog"
+             aria-modal="true"
+             aria-labelledby="leaveSiteTitle"
+             aria-describedby="leaveSiteMessage"
+             style="background: #ffffff;
+                    color: #222222;
+                    width: 90%;
+                    max-width: 500px;
+                    padding: 25px;
+                    border-radius: 12px;
+                    box-shadow: 0 5px 20px rgba(0,0,0,0.3);
+                    text-align: left;">
+
+            <h2 id="leaveSiteTitle"
+                style="font-size: 24px;
+                       font-weight: 600;
+                       margin: 0 0 15px 0;">
+                Leave site?
+            </h2>
+
+            <p id="leaveSiteMessage"
+               style="font-size: 16px;
+                      margin-bottom: 25px;">
+                Are you sure want to leave?
+            </p>
+
+            <div style="display: flex;
+                        justify-content: flex-end;
+                        gap: 12px;">
+
+                <button type="button"
+                        id="cancelLeave"
+                        class="btn btn-secondary"
+                        style="min-width: 90px;">
+                    Cancel
+                </button>
+
+                <button type="button"
+                        id="confirmLeave"
+                        class="btn btn-primary"
+                        style="min-width: 90px;">
+                    Leave
+                </button>
+
+            </div>
+        </div>
+    </div>
+
+    <style>
+/* Sticky footer */
+html, body { height: 100%; }
+body {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+body > .wrapper-body,
+body > main,
+body > #mainContent,
+body > .container-fluid {
+  flex: 1 0 auto;
+}
+footer.footer,
+footer[role="contentinfo"] {
+  flex-shrink: 0;
+  margin-top: auto;
+}
+    </style>
+<script>
+(function () {
+    let pendingNavigation = null;
+    let modalInitialized = false;
+
+    const restrictedLinks = [
+        'home',
+        'main menu',
+        'profile'
+    ];
+
+    function showLeaveConfirmation(destination) {
+        pendingNavigation = destination;
+
+        const modal = document.getElementById('leaveSiteModal');
+        if (!modal) return;
+
+        modal.style.display = 'flex';
+
+        const cancelButton = document.getElementById('cancelLeave');
+        if (cancelButton) {
+            cancelButton.focus();
+        }
+    }
+
+    function closeLeaveConfirmation() {
+        const modal = document.getElementById('leaveSiteModal');
+
+        if (modal) {
+            modal.style.display = 'none';
+        }
+
+        pendingNavigation = null;
+    }
+
+    function initializeModal() {
+        if (modalInitialized) return;
+
+        const modal = document.getElementById('leaveSiteModal');
+        const cancelButton = document.getElementById('cancelLeave');
+        const confirmButton = document.getElementById('confirmLeave');
+
+        if (!modal || !cancelButton || !confirmButton) return;
+
+        cancelButton.addEventListener('click', function () {
+            closeLeaveConfirmation();
+        });
+
+        confirmButton.addEventListener('click', function () {
+            const destination = pendingNavigation;
+
+            closeLeaveConfirmation();
+
+            if (destination) {
+                window.location.href = destination;
+            }
+        });
+
+        // Close the dialog when the user clicks outside it.
+        modal.addEventListener('click', function (event) {
+            if (event.target === modal) {
+                closeLeaveConfirmation();
+            }
+        });
+
+        // Allow Escape to cancel the confirmation.
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' &&
+                modal.style.display === 'flex') {
+                closeLeaveConfirmation();
+            }
+        });
+
+        modalInitialized = true;
+    }
+
+    function disableNavLinks() {
+        initializeModal();
+
+        const navAnchors = document.querySelectorAll(
+            'nav a, header a, .navbar a, [role="navigation"] a, .nav a'
+        );
+
+        navAnchors.forEach(function (anchor) {
+            if (anchor.dataset.leaveSiteHandler === 'true') return;
+
+            const text = anchor.textContent.trim().toLowerCase();
+
+            if (restrictedLinks.includes(text)) {
+                anchor.dataset.leaveSiteHandler = 'true';
+
+                anchor.addEventListener('click', function (event) {
+                    event.preventDefault();
+                    event.stopPropagation();
+
+                    alert(
+                        'You are not allowed to navigate to "' +
+                        anchor.textContent.trim() +
+                        '" from this page.'
+                    );
+                });
+
+                anchor.style.opacity = '0.4';
+                anchor.style.cursor = 'not-allowed';
+                anchor.style.pointerEvents = 'auto';
+                anchor.setAttribute('aria-disabled', 'true');
+            }
+        });
+
+// Intercept other links that navigate away from this page.
+const allLinks = document.querySelectorAll('a[href]');
+
+allLinks.forEach(function (anchor) {
+    if (anchor.dataset.leaveSiteHandler === 'true') return;
+
+    const href = anchor.getAttribute('href');
+    const text = anchor.textContent.trim().toLowerCase();
+
+    // Allow Sign out / Log out without showing the confirmation.
+    if (
+        text === 'sign out' ||
+        text === 'signout' ||
+        text === 'log out' ||
+        text === 'logout' ||
+        (href && (
+            href.toLowerCase().includes('signout') ||
+            href.toLowerCase().includes('sign-out') ||
+            href.toLowerCase().includes('logoff')
+        ))
+    ) {
+        return;
+    }
+
+    if (!href ||
+        href.startsWith('#') ||
+        href.toLowerCase().startsWith('javascript:') ||
+        anchor.hasAttribute('download') ||
+        anchor.target === '_blank' ||
+        (anchor.target === '_self' &&
+         anchor.hasAttribute('data-no-leave-confirm'))) {
+        return;
+    }
+
+    let destination;
+
+    try {
+        destination = new URL(href, window.location.href);
+    } catch (error) {
+        return;
+    }
+
+    // Only intercept links on the current site.
+    if (destination.origin !== window.location.origin) return;
+    if (destination.href === window.location.href) return;
+
+    anchor.dataset.leaveSiteHandler = 'true';
+
+    anchor.addEventListener('click', function (event) {
+        if (event.button !== 0 ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey ||
+            event.altKey) {
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        showLeaveConfirmation(destination.href);
+    });
+});
+    }
+
+    disableNavLinks();
+
+    // Power Pages may render navigation elements after page load.
+    setTimeout(disableNavLinks, 800);
+    setTimeout(disableNavLinks, 2000);
+
+})();
+</script>
+
+{% else %}
+
+    <div class="container text-center" style="margin-top: 50px;">
+        <h2>Please log in to access this page.</h2>
+    </div>
+
+{% endif %}

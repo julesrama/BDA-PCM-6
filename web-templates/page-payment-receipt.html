@@ -1,0 +1,465 @@
+ <!-- 
+  <condition attribute="crc76_vendorcode" operator="eq" value="" /> parameter
+
+  Testing Method : Used the Tablet to Test on QRCode to pay using Spay. use 2 parameter  
+  [tenderNo], [companyNo]
+
+
+
+-->
+
+   <!--  
+      <condition attribute="crc76_externalprimarykey" operator="eq" value="10101" />
+      <condition attribute="crc76_tenderid" operator="eq" value="10141" />
+
+       <condition attribute="crc76_tenderrefno" operator="eq" value="TENQUO-00054" />
+      <condition attribute="crc76_companyid" operator="eq" value="1M0339" />
+
+      <condition attribute="crc76_tenderrefno" operator="eq" value= "{{ tenderNo }}" />
+      <condition attribute="crc76_companyid" operator="eq" value= "{{ companyID }}" />
+      <condition attribute="crc76_paymentstatus" operator="eq" value="SUCCESS" />
+    -->
+   
+<!--   
+      <condition attribute="crc76_companyid" operator="eq" value= "{{companyID}}" />
+      <condition attribute="crc76_paymentstatus" operator="eq" value="SUCCESS" />
+
+ <h4 style="text-align: center; margin-bottom: 20px;">Succesfully Paid RM{{ docpur.crc76_docpurcamt }}</h3>
+
+
+ const tenderNo = params.get('tenderNo');
+{% assign tenderNo = request.params["tenderNo"] %}
+{% assign companyNo = request.params["companyNo"] %}
+
+
+-->
+
+
+
+
+{% assign contactId = user.id %}
+
+{% assign tenderNo = request.params["tenderNo"] %}
+{% assign companyNo = request.params["companyNo"] %}
+
+
+{% fetchxml DocPurchase %}
+<fetch>
+  <entity name="crc76_app_tender_master_docpurchase">
+    <attribute name="crc76_receiptno" />
+    <attribute name="crc76_docpurcdate" />
+
+    <attribute name="crc76_tenderrefno" />
+    <attribute name="crc76_companyid" />
+    <attribute name="crc76_vendorcode" />
+    <attribute name="crc76_docpurcdate" />
+    <attribute name="crc76_vendorname" />
+
+    <attribute name="crc76_docpurcamt" />
+    <attribute name="crc76_paymentmode" />
+    <attribute name="crc76_accountcode" />
+
+    <attribute name="crc76_createdby" />
+    <attribute name="crc76_createddate" />
+
+    <attribute name="crc76_paymentstatus" />
+    <attribute name="crc76_paymentreceiptno" />
+
+    
+    <filter>      
+      <condition attribute="crc76_tenderrefno" operator="eq" value= "{{ tenderNo }}" />
+      <condition attribute="crc76_companyid" operator="eq" value= "{{companyNo}}" />
+      <condition attribute="crc76_paymentstatus" operator="eq" value="SUCCESS" />
+    </filter>
+    
+  </entity>
+</fetch>
+{% endfetchxml %}
+
+
+{% if DocPurchase.results.entities.size > 0 %}
+  {% assign docpur = DocPurchase.results.entities[0] %}
+{% else %}
+  <p style="color: red; font-size: 14px;">⚠ No receipt found.</p>
+{% endif %}
+
+
+
+{% assign companyID = docpur.crc76_companyid %}
+
+
+    {% fetchxml vendorMaster %}
+    <fetch top="1">
+      <entity name="crc76_app_vendor_master_trx">
+        <attribute name="crc76_companyemail" />
+        <filter>
+          <condition attribute="crc76_companyno" operator="eq" value="{{ companyID }}" />
+        </filter>
+      </entity>
+    </fetch>
+    {% endfetchxml %}
+
+{% comment %}
+    ============================================================
+    SIMPLE AMOUNT FORMATTING - THIS WILL WORK
+    ============================================================
+{% endcomment %}
+
+{% assign raw_amount = docpur.crc76_docpurcamt | default: 0 %}
+
+{% comment %}Convert to string and fix decimal places{% endcomment %}
+{% assign amount_str = raw_amount | append: "" %}
+
+{% if amount_str contains "." %}
+    {% assign parts = amount_str | split: "." %}
+    {% assign whole = parts[0] %}
+    {% assign fraction = parts[1] %}
+    
+    {% if fraction.size == 1 %}
+        {% assign fraction = fraction | append: "0" %}
+    {% elsif fraction.size == 0 %}
+        {% assign fraction = "00" %}
+    {% else %}
+        {% assign fraction = fraction | slice: 0, 2 %}
+    {% endif %}
+    
+    {% assign formatted_amount = whole | append: "." | append: fraction %}
+{% else %}
+    {% assign formatted_amount = amount_str | append: ".00" %}
+{% endif %}
+    
+
+
+<style>
+  .receipt-title {
+    font-family: Cambria, serif;
+    font-size: 15px;
+    text-align: center;
+  }
+
+  .sub-title {
+    font-family: Cambria, serif;
+    font-size: 12px;
+    font-weight: bold;
+    text-align: right;
+    margin-top: 10px; 
+  }
+
+  .logo-block {
+    display: flex;
+    flex-direction: column; 
+    text-align: center;
+    align-items: flex-start; 
+  }
+
+  .label-dots {
+    display: flex;
+    align-items: center;
+    font-family: Cambria, serif;
+    font-size: 10px;
+  }
+
+  .dots {
+    flex: 1;
+    display :block;
+    border-bottom: 1px dotted black;
+    height: 1px;          
+    margin-top: 8px;      
+    margin-left: 20px;      
+    margin-right: 40px;   
+
+  }
+
+  .dotted-line {
+    width: 180px;              
+    border-bottom: 1px dotted black;
+    font-family: Cambria, serif;
+    font-size: 10px;
+    margin-left: auto;         
+    margin-bottom: 5px;       
+  }
+
+  .within-dotted-line {
+    flex: 1;
+    display: inline-block;
+    border-bottom: 1px dotted #000;
+    font-family: Cambria ;
+    font-size: 10px;
+    margin-top: 2px;      
+    margin-left: 20px;      
+    margin-right: 40px;   
+  }
+
+  .micro-note{
+    font-size: 10px;       /* small */
+    line-height: 1;        /* tight */
+    letter-spacing: 0.2px; /* optional */
+    color:#000;            /* or a lighter grey */
+  }
+
+  .label-fixed {
+
+  width: 150px;       /* set fixed width for label text */
+  display: inline-block;
+ 
+  font-family: Cambria, serif;
+  font-size: 10px;
+  }
+
+</style>
+
+
+<script>
+
+
+// Function to convert numbers into words (simplified for Malaysian currency)
+function numberToWords(num) {
+    const a = [
+        "", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE",
+        "TEN", "ELEVEN", "TWELEVE", "THIRTEEN", "FOURTEEN", "FIFTEEN",
+        "SIXTEEN", "SEVENTEEN", "EIGHTEEN", "NINETEEN"
+    ];
+    const b = ["", "", "TWENTY", "THIRTY", "FORTY", "FIFTY", "SIXTY", "SEVENTY", "EIGHTY", "NINETY"];
+
+    function inWords(n) {
+        if (n < 20) return a[n];
+        if (n < 100) return b[Math.floor(n / 10)] + (n % 10 ? " " + a[n % 10] : "");
+        if (n < 1000) return a[Math.floor(n / 100)] + " HUNDRED" + (n % 100 ? " " + inWords(n % 100) : "");
+        return n;
+    }
+
+    return inWords(num) + " ONLY";
+}
+
+window.addEventListener("DOMContentLoaded", function() {
+    // ✅ Safe Liquid → string → number
+    var amount = "{{ docpur.crc76_docpurcamt | default: 0 }}"; 
+    amount = parseInt(amount) || 0;
+
+    document.getElementById("amountWords").innerText = numberToWords(amount);
+});
+</script>
+
+
+<!-- ✅ Payment Success Header -->
+<div style="display: flex; justify-content: center; align-items: center; flex-direction: column; height: 250px; text-align: center;">
+  <div style="font-size: 100px; color: green;">&#9989;</div>
+  <h2 style="margin-top: 10px; color: green;">Payment Successful</h2>
+
+  <p style="font-size: 16px; color: #333; margin-top: 5px;">
+    Successfully paid <strong>RM{{ formatted_amount }}</strong>
+  </p>
+
+</div>
+
+
+<div style="font-family: Cambria; font-size: 14px; color: #000; width: 600px; margin: 0 auto;">
+<h3 style="text-align: center; margin-bottom: 20px;">Transaction Receipt</h3>
+
+
+
+</br>
+</br>
+
+
+
+<table style="width: 100%; border-collapse: collapse;">
+    <tr>
+      <td style="width: 40%; padding: 6px;">Transaction Amount</td>
+      <td style="width: 5%; padding: 6px;">:</td>
+      <td style="padding: 6px;">RM{{ formatted_amount }}</td>
+    </tr>
+    <tr>
+      <td style="padding: 6px;">Transaction Type</td>
+      <td style="padding: 6px;">:</td>
+      <td style="padding: 6px;">{{ docpur.crc76_paymentmode }}</td>
+    </tr>
+    <tr>
+      <td style="padding: 6px;">Transaction Date</td>
+      <td style="padding: 6px;">:</td>
+      <td style="padding: 6px;">{{ docpur.crc76_createddate }}</td>
+    </tr>
+    <tr>
+      <td style="padding: 6px;">Company Name</td>
+      <td style="padding: 6px;">:</td>
+      <td style="padding: 6px;">{{ docpur.crc76_vendorname }}</td>
+    </tr>
+    <tr>
+      <td style="padding: 6px;">Remark</td>
+      <td style="padding: 6px;">:</td>
+      <td style="padding: 6px;">Tender Document {{ docpur.crc76_tenderrefno }}</td>
+    </tr>
+    <tr>
+      <td style="padding: 6px;">Transaction Reference</td>
+      <td style="padding: 6px;">:</td>
+      <td style="padding: 6px;">{{ docpur.crc76_paymentreceiptno }}</td>
+    </tr>
+    <tr>
+      <td style="padding: 6px;">Transaction Status</td>
+      <td style="padding: 6px;">:</td>
+      <td style="padding: 6px;">{{ docpur.crc76_paymentstatus }}</td>
+    </tr>
+  </table>
+
+<!-- Straight line divider -->
+  <hr style="border: 1px solid #000; margin: 20px 0;">
+
+  <p style="font-family: Cambria; font-size: 12px; font-style: italic; text-align: justify;">
+    For an official receipt, kindly proceed to the Finance &amp; Accounts Department counter Bintulu Development Authority,
+    4th Floor, Wisma Bintulu. Thank you.
+  </p>
+
+</div>
+
+
+
+
+
+
+
+<!--
+
+
+{% assign companyID = docpur.crc76_companyid %}
+
+
+    {% fetchxml vendorMaster %}
+    <fetch top="1">
+      <entity name="crc76_app_vendor_master_trx">
+        <attribute name="crc76_companyemail" />
+        <filter>
+          <condition attribute="crc76_companyno" operator="eq" value="{{ companyID }}" />
+        </filter>
+      </entity>
+    </fetch>
+    {% endfetchxml %}
+
+{% assign vendor = vendorMaster.results.entities[0] %}
+
+
+
+
+
+{% if vendor and vendor.crc76_companyemail %}
+  {% assign vendorEmail = vendor.crc76_companyemail %}
+{% else %}
+  {% assign vendorEmail = "" %}
+{% endif %}
+
+-->
+
+
+<!--
+
+
+<button type="button" onclick="downloadFile()">Download File</button>
+<div id="statusMessage" style="margin-top:10px; font-weight:bold; color:green;"></div>
+
+<script>
+async function downloadFile() {
+
+  const tenderNo = "{{ docpur.crc76_tenderrefno }}";
+  const vendorMail= "{{ vendor.crc76_companyemail }}";
+
+  const flowUrl = "https://931d3171c473efecb0f5d4d3083347.83.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/415c40f051d14acfb67a452b6724b2e9/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=rz_tYbfRjo74tPr-pu-JI9GCHxO9C3YKOznWDBahz_E";
+
+  const body = {
+    TenderNo: tenderNo ,          // 🔹 replace with dynamic value if needed
+    CompanyEmail: vendorMail      // 🔹 replace with dynamic value if needed 
+  };
+
+  const statusDiv = document.getElementById("statusMessage");
+  statusDiv.textContent = "Processing your request...";  
+  statusDiv.style.color = "blue";
+
+  // 🔹 If no vendor email, stop here
+  if (!vendorMail) {
+    statusDiv.textContent = "⚠ No vendor email found. Cannot send attachment for " + tenderNo;
+    statusDiv.style.color = "red";
+    return;
+  }
+
+
+
+  try {
+    const response = await fetch(flowUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(body)
+    });
+
+    if (response.ok) {
+      statusDiv.textContent = "✅ The attachment of " + tenderNo + " has been sent to your email! " +vendorMail  ;
+      statusDiv.style.color = "green";
+    } else {
+      statusDiv.textContent = "❌ Failed to send the attachment of " + tenderNo + " . Please try again.";
+      statusDiv.style.color = "red";
+    }
+  } catch (err) {
+    console.error(err);
+    statusDiv.textContent = "⚠️ Error occurred while sending request.";
+    statusDiv.style.color = "red";
+  }
+}
+</script>
+
+
+<div style="display: flex; justify-content: flex-end; 
+            margin-top: 10px; font-family: Cambria, serif;
+            font-style: italic; font-size: 7px; padding-right: 40px;">
+
+  <div style="text-align: center;">
+    <div class="dotted-line" 
+       style="border-bottom: 1px dotted black; 
+       margin-bottom: 7px; width: 150px;">
+    </div>
+    b.p. Pengurus Besar<br>
+    Bintulu Development Authority
+  </div>
+</div>
+
+
+
+
+<div class="label-dots" style="padding-left: 20px;">
+  <span class="label-fixed">Transaction Amount: </span>
+  <span class="within-dotted-line">RM{{ docpur.crc76_docpurcamt }}</span>
+</div>
+
+<div class="label-dots" style="padding-left: 20px;">
+  <span class="label-fixed">Transaction Type: </span>
+  <span class="within-dotted-line">{{ docpur.crc76_paymentmode }}</span>
+</div>
+
+<div class="label-dots" style="padding-left: 20px;">
+  <span class="label-fixed">Transaction Date: </span>
+  <span class="within-dotted-line">{{ docpur.crc76_createddate }}</span>
+</div>
+
+<div class="label-dots" style="padding-left: 20px;">
+  <span class="label-fixed">Company Name: </span>
+  <span class="within-dotted-line">{{ docpur.crc76_vendorname }}</span>
+</div>
+
+<div class="label-dots" style="padding-left: 20px;">
+  <span class="label-fixed">Remark: </span>
+  <span class="within-dotted-line">Tender Document {{ docpur.crc76_tenderrefno }}</span>
+</div>
+
+<div class="label-dots" style="padding-left: 20px;">
+  <span class="label-fixed">Transaction Reference: </span>
+  <span class="within-dotted-line">{{ docpur.crc76_paymentreceiptno }}</span>
+</div>
+
+<div class="label-dots" style="padding-left: 20px;">
+  <span class="label-fixed">Transaction Status: </span>
+  <span class="within-dotted-line">{{ docpur.crc76_paymentstatus }}</span>
+</div>
+
+
+
+
+
+-->

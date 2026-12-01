@@ -1,0 +1,605 @@
+{% comment %} --- Get URL Parameters --- {% endcomment %}
+{% assign claimrefno = request.params['claimrefno'] %}
+{% assign companyNo = '' %}
+{% if user and user.id %}
+  {% fetchxml UserMaster %}
+  <fetch top="1"><entity name="crc76_app_user_master">
+    <attribute name="crc76_companyno" />
+    <filter><condition attribute="crc76_contactid" operator="eq" value="{{ user.id | escape }}" />
+    <condition attribute="crc76_deleted" operator="eq" value="N" /></filter>
+  </entity></fetch>
+  {% endfetchxml %}
+  {% if UserMaster.results.entities.size > 0 %}
+    {% assign companyNo = UserMaster.results.entities[0].crc76_companyno %}
+  {% endif %}
+{% endif %}
+{% comment %} --- Get Claim Details --- {% endcomment %}
+{% assign claim = nil %}
+{% assign claimFound = false %}
+{% if claimrefno and claimrefno != '' and companyNo != '' %}
+  {% fetchxml ClaimDetails %}
+  <fetch top="1">
+    <entity name="crc76_app_claimmasters">
+      <attribute name="crc76_contractno" />
+      <attribute name="crc76_claimrefno" />
+      <attribute name="crc76_claimtypeid" />
+      <attribute name="crc76_claimdesc" />
+      <attribute name="crc76_submitdate" />
+      <attribute name="crc76_claimfrom" />
+      <attribute name="crc76_claimto" />
+      <attribute name="crc76_claimamount" />
+      <attribute name="crc76_certclaimamount" />
+      <attribute name="crc76_status" />
+      <attribute name="crc76_companyno" />
+      <attribute name="crc76_finalinterimclaim" />
+      <attribute name="crc76_finalclaim" />
+      <filter>
+        <condition attribute="crc76_claimrefno" operator="eq" value="{{ claimrefno | escape }}" />
+        <condition attribute="crc76_companyno" operator="eq" value="{{ companyNo | escape }}" />
+      </filter>
+    </entity>
+  </fetch>
+  {% endfetchxml %}
+  
+  {% if ClaimDetails.results and ClaimDetails.results.entities and ClaimDetails.results.entities.size > 0 %}
+    {% assign claim = ClaimDetails.results.entities[0] %}
+    {% assign claimFound = true %}
+  {% endif %}
+{% endif %}
+
+{% comment %} --- Get Contract Title --- {% endcomment %}
+{% assign contractTitle = '' %}
+{% if claimFound and claim.crc76_contractno %}
+  {% fetchxml AwardContract %}
+  <fetch top="1">
+    <entity name="crc76_app_award_contract">
+      <attribute name="crc76_contractno" />
+      <attribute name="crc76_awardtitle" />
+      <filter>
+        <condition attribute="crc76_contractno" operator="eq" value="{{ claim.crc76_contractno | escape }}" />
+      </filter>
+    </entity>
+  </fetch>
+  {% endfetchxml %}
+  
+  {% if AwardContract.results and AwardContract.results.entities and AwardContract.results.entities.size > 0 %}
+    {% assign contractTitle = AwardContract.results.entities[0].crc76_awardtitle %}
+  {% endif %}
+{% endif %}
+
+{% comment %} --- Get Claim Type Description --- {% endcomment %}
+{% assign claimTypeDesc = '' %}
+{% if claimFound and claim.crc76_claimtypeid %}
+  {% fetchxml ClaimTypes %}
+  <fetch>
+    <entity name="crc76_app_claim_type">
+      <attribute name="crc76_externalprimarykey" />
+      <attribute name="crc76_claimtypedesc" />
+      <filter>
+        <condition attribute="crc76_externalprimarykey" operator="eq" value="{{ claim.crc76_claimtypeid }}" />
+      </filter>
+    </entity>
+  </fetch>
+  {% endfetchxml %}
+  
+  {% if ClaimTypes.results and ClaimTypes.results.entities and ClaimTypes.results.entities.size > 0 %}
+    {% assign claimTypeDesc = ClaimTypes.results.entities[0].crc76_claimtypedesc %}
+  {% endif %}
+{% endif %}
+
+
+{% comment %} --- Get Work Done Data from crc76_app_vwclaimworkdone --- {% endcomment %}
+{% assign existingWorkDone = empty %}
+{% if claimFound %}
+  {% fetchxml WorkDoneData %}
+  <fetch version="1.0" mapping="logical" distinct="false">
+    <entity name="crc76_app_vwclaimworkdone">
+      <attribute name="crc76_claimrefno" />
+      <attribute name="crc76_contractno" />
+      <attribute name="crc76_paymentschid" />
+      <attribute name="crc76_paymentdescription" />
+      <attribute name="crc76_paymentscheduledesc" />
+      <attribute name="crc76_paymentscheduledesc1" />
+      <attribute name="crc76_paymentscheduledesc2" />
+      <attribute name="crc76_paymentuom" />
+      <attribute name="crc76_paymentqty" />
+      <attribute name="crc76_paymentunitamt" />
+      <attribute name="crc76_paymenttotalamt" />
+      <attribute name="crc76_claimqty" />
+      <attribute name="crc76_certclaim" />
+      <attribute name="crc76_claimamount" />
+      <attribute name="crc76_certclaimamount" />
+      <attribute name="crc76_claimpercentage" />
+      <attribute name="crc76_claimunit" />
+      <attribute name="crc76_claimdesc" />
+      <attribute name="crc76_balanceqty" />
+      <attribute name="crc76_balanceamount" />
+      <attribute name="crc76_totalcertifiedqty" />
+      <attribute name="crc76_totalcertifiedamount" />
+      <attribute name="crc76_isheader" />
+      <attribute name="crc76_isclaimable" />
+      <attribute name="crc76_isclaimrow" />
+      <attribute name="crc76_isfullyclaimed" />
+      <attribute name="crc76_canclaim" />
+      <attribute name="crc76_depth" />
+      <attribute name="crc76_sortpath" />
+      <attribute name="crc76_externalprimarykey" />
+      <filter>
+        <condition attribute="crc76_claimrefno" operator="eq" value="{{ claimrefno | escape }}" />
+      </filter>
+      <order attribute="crc76_sortpath" />
+    </entity>
+  </fetch>
+  {% endfetchxml %}
+  
+  {% if WorkDoneData.results and WorkDoneData.results.entities %}
+    {% assign existingWorkDone = WorkDoneData.results.entities %}
+  {% endif %}
+{% endif %}
+
+
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Contract Claim Details</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+  <style>
+    .nav-pills .nav-link.active {
+      background-color: white !important;
+      color: #8AB458 !important;
+      font-weight: bold;
+    }
+    .nav-pills .nav-link {
+      background-color: transparent;
+      color: white;
+      font-weight: 500;
+    }
+    .nav-pills { background-color: #8AB458 !important; }
+    .nav-item .nav-link { transition: 0.3s; }
+    .nav-item .nav-link:hover { background-color: rgba(255, 255, 255, 0.2); }
+    .tab-pane { background-color: white !important; }
+    .nav-tabs .nav-link.active {
+      background-color: #8AB458;
+      color: white;
+      font-weight: bold;
+    }
+    .nav-tabs .nav-link { color: #555; border: none; }
+    .nav-tabs { border-bottom: 2px solid #8AB458; }
+    .table th, .table td {
+      padding: 0.5rem;
+      vertical-align: middle;
+      font-size: 0.85rem;
+    }
+    .table input {
+      width: 100%;
+      padding: 0.25rem;
+      font-size: 0.85rem;
+    }
+    .table thead th {
+      background-color: #8AB458;
+      color: white;
+      text-align: center;
+      vertical-align: middle;
+    }
+    .description-cell {
+      max-width: 200px;
+      word-wrap: break-word;
+      text-align: left;
+    }
+    .btn-sm {
+      padding: 0.25rem 0.5rem;
+      font-size: 0.75rem;
+    }
+    .numeric-cell {
+      text-align: right;
+    }
+    .center-cell {
+      text-align: center;
+    }
+    .view-mode-banner {
+      background-color: #e7f3ff;
+      border-left: 4px solid #0d6efd;
+      padding: 10px 15px;
+      margin-bottom: 20px;
+      border-radius: 4px;
+    }
+    .edit-mode-banner {
+      background-color: #fff3cd;
+      border-left: 4px solid #ffc107;
+      padding: 10px 15px;
+      margin-bottom: 20px;
+      border-radius: 4px;
+      color: #856404;
+    }
+    .error-banner {
+      background-color: #f8d7da;
+      border-left: 4px solid #dc3545;
+      padding: 10px 15px;
+      margin-bottom: 20px;
+      border-radius: 4px;
+      color: #721c24;
+    }
+    .workdone-total-row {
+      background-color: #f8f9fa;
+      font-weight: bold;
+    }
+    .desc-level-1 {
+      font-weight: bold;
+    }
+    .desc-level-2 {
+      padding-left: 20px;
+    }
+    .desc-level-3 {
+      padding-left: 40px;
+      font-style: italic;
+    }
+    .desc-claim-depth-0 {
+    padding-left: 0;
+    }
+    .desc-claim-depth-1 {
+        padding-left: 20px;
+    }
+    .desc-claim-depth-2 {
+        padding-left: 40px;
+    }
+    .desc-claim-depth-3 {
+        padding-left: 60px;
+    }
+    .desc-claim-depth-4 {
+        padding-left: 80px;
+    }
+    .desc-claim-depth-5 {
+        padding-left: 100px;
+    }
+    /* Work Done Table Styles */
+    #workDoneTableBody tr td {
+        padding: 0.5rem;
+        vertical-align: middle;
+        font-size: 0.85rem;
+    }
+    #workDoneSection h4 {
+        color: #0d6efd;
+        border-bottom: 2px solid #0d6efd;
+        padding-bottom: 0.5rem;
+    }
+    #workDoneSection .table th {
+        background-color: #8AB458;
+        color: white;
+        text-align: center;
+        vertical-align: middle;
+    }
+    #workDoneFooter {
+        background-color: #e9ecef;
+    }
+    .workdone-header {
+        font-weight: bold;
+        background-color: #e9ecef !important;
+    }
+    .workdone-header td {
+        background-color: #e9ecef !important;
+        font-weight: bold;
+    }
+    .workdone-subheader {
+        background-color: #ffffff;
+    }
+    .workdone-total-row {
+        background-color: #f8f9fa;
+        font-weight: bold;
+    }
+    .desc-level-1 {
+        padding-left: 0px;
+    }
+    .desc-level-2 {
+        padding-left: 20px;
+    }
+    .desc-level-3 {
+        padding-left: 40px;
+        font-style: italic;
+    }
+    .desc-depth-0 {
+        padding-left: 0;
+    }
+    .desc-depth-1 {
+        padding-left: 20px;
+    }
+    .desc-depth-2 {
+        padding-left: 40px;
+    }
+    .desc-depth-3 {
+        padding-left: 60px;
+    }
+    .desc-depth-4 {
+        padding-left: 80px;
+    }
+    .desc-depth-5 {
+        padding-left: 100px;
+    }
+    .claim-desc-depth-0 {
+    padding-left: 0;
+    }
+    .claim-desc-depth-1 {
+        padding-left: 20px;
+    }
+    .claim-desc-depth-2 {
+        padding-left: 40px;
+    }
+    .claim-desc-depth-3 {
+        padding-left: 60px;
+    }
+    .claim-desc-depth-4 {
+        padding-left: 80px;
+    }
+    .claim-desc-depth-5 {
+        padding-left: 100px;
+    }
+    .numeric-cell {
+        text-align: right;
+        unicode-bidi: plaintext;
+    }
+    .numeric-cell span {
+        direction: ltr;
+        unicode-bidi: embed;
+    }
+    .number-format {
+    direction: ltr;
+    unicode-bidi: embed;
+    display: inline-block;
+    }
+  </style>
+</head>
+<body>
+
+<div class="container mt-4">
+<div id="workDoneData" hidden>
+{% for item in existingWorkDone %}
+<div data-claim-ref-no="{{ item.crc76_claimrefno | escape }}" data-contract-no="{{ item.crc76_contractno | escape }}" data-payment-sch-i-d="{{ item.crc76_paymentschid | escape }}" data-payment-description="{{ item.crc76_paymentdescription | escape }}" data-payment-schedule-desc="{{ item.crc76_paymentscheduledesc | escape }}" data-payment-schedule-desc1="{{ item.crc76_paymentscheduledesc1 | escape }}" data-payment-schedule-desc2="{{ item.crc76_paymentscheduledesc2 | escape }}" data-payment-uom="{{ item.crc76_paymentuom | escape }}" data-claim-qty="{{ item.crc76_claimqty | escape }}" data-claim-amount="{{ item.crc76_claimamount | escape }}" data-cert-claim-qty="{{ item.crc76_certclaim | escape }}" data-cert-claim-amount="{{ item.crc76_certclaimamount | escape }}" data-is-header="{{ item.crc76_isheader | escape }}" data-is-claim-row="{{ item.crc76_isclaimrow | escape }}" data-depth="{{ item.crc76_depth | escape }}" data-sort-path="{{ item.crc76_sortpath | escape }}"></div>
+{% endfor %}
+</div>
+
+  <!-- View/Edit Mode Banner -->
+  {% if claimFound %}
+    {% if claim.crc76_status == "DRAFT" %}
+      <div class="edit-mode-banner">
+        <strong>Edit Mode Available:</strong> This claim is in <strong>DRAFT</strong> status. You can edit the claim details.
+      </div>
+    {% elsif claim.crc76_status == "WAITING SO APPROVAL" %}
+      <div class="view-mode-banner"><strong>e-Invoice submission:</strong> Claim details are read-only. Submit your e-Invoice below.</div>
+    {% else %}
+      <div class="view-mode-banner">
+        <strong>View Mode:</strong> You are viewing claim <strong>{{ claimrefno }}</strong>. This form is in read-only mode because the claim status is <strong>{{ claim.crc76_status }}</strong>.
+      </div>
+    {% endif %}
+  {% endif %}
+
+  {% if claimFound %}
+  <!-- Tab Navigation -->
+  <ul class="nav nav-pills nav-justified rounded-pill bg-success p-1 mb-4" id="claimTabs" role="tablist">
+    <li class="nav-item" role="presentation">
+      <button class="nav-link active rounded-pill text-white" id="claim-tab" data-bs-toggle="pill" data-bs-target="#claim" type="button" role="tab">Claim Details</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link rounded-pill text-white" id="payment-schedule-tab" data-bs-toggle="pill" data-bs-target="#payment-schedule" type="button" role="tab">Payment Schedule</button>
+    </li>
+  </ul>
+
+  <!-- Tab Contents -->
+  <div class="tab-content">
+
+    <div class="tab-pane fade show active" id="claim" role="tabpanel">
+      <div class="row">
+        <!-- Left Column -->
+        <div class="col-md-6">
+          <div class="mb-3">
+            <label class="form-label">Contract No.</label>
+            <input type="text" class="form-control" disabled value="{{ claim.crc76_contractno | escape }}" />
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label">Contract Title</label>
+            <input type="text" class="form-control" disabled value="{{ contractTitle | escape }}" />
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label">Claim Type</label>
+            <input type="text" class="form-control" disabled value="{{ claimTypeDesc | escape }}" />
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label">Claim Description</label>
+            <textarea class="form-control" disabled rows="3">{{ claim.crc76_claimdesc | escape }}</textarea>
+          </div>
+
+          <div class="row mb-3">
+            <div class="col-md-6"><label class="form-label">Total Claim Amount</label><input class="form-control" disabled id="claimAmount" value="{{ claim.crc76_claimamount | default: 0 | escape }}" /></div>
+            <div class="col-md-6"><label class="form-label">Total Certified Amount</label><input class="form-control" disabled id="certClaimAmount" value="{{ claim.crc76_certclaimamount | default: 0 | escape }}" /></div>
+          </div>
+        </div>
+
+        <!-- Right Column -->
+        <div class="col-md-6">
+          <div class="mb-3">
+            <label class="form-label">Date Submitted</label>
+            {% if claim.crc76_submitdate %}
+              <input type="text" class="form-control" disabled value="{{ claim.crc76_submitdate | date: 'dd/MM/yyyy' }}" />
+            {% else %}
+              <input type="text" class="form-control" disabled value="" />
+            {% endif %}
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label">Claim Period From</label>
+            {% if claim.crc76_claimfrom %}
+              <input type="text" class="form-control" disabled value="{{ claim.crc76_claimfrom | date: 'dd/MM/yyyy' }}" />
+            {% else %}
+              <input type="text" class="form-control" disabled value="" />
+            {% endif %}
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label">Claim Period To</label>
+            {% if claim.crc76_claimto %}
+              <input type="text" class="form-control" disabled value="{{ claim.crc76_claimto | date: 'dd/MM/yyyy' }}" />
+            {% else %}
+              <input type="text" class="form-control" disabled value="" />
+            {% endif %}
+          </div>
+          
+          <!-- <div class="d-flex gap-4 mb-3">
+            <div class="form-check">
+              <input type="checkbox" id="finalInterimClaim" class="form-check-input" 
+                     {% if claim.crc76_finalinterimclaim %}checked{% endif %} disabled />
+              <label for="finalInterimClaim" class="form-check-label fw-bold">Final Interim Claim</label>
+            </div>
+            <div class="form-check">
+              <input type="checkbox" id="finalClaim" class="form-check-input" 
+                     {% if claim.crc76_finalclaim %}checked{% endif %} disabled />
+              <label for="finalClaim" class="form-check-label fw-bold">Final Claim (Performance bond refund)</label>
+            </div>
+          </div> -->
+          <div class="d-flex gap-4 mb-3">
+            <div class="form-check">
+              <input type="checkbox" id="finalInterimClaim" class="form-check-input" 
+                    {% if claim.crc76_finalinterimclaim == "Y" %}checked{% endif %} disabled />
+              <label for="finalInterimClaim" class="form-check-label fw-bold">Final Interim Claim</label>
+            </div>
+            <div class="form-check">
+              <input type="checkbox" id="finalClaim" class="form-check-input" 
+                    {% if claim.crc76_finalclaim == "Y" %}checked{% endif %} disabled />
+              <label for="finalClaim" class="form-check-label fw-bold">Final Claim (Performance bond refund)</label>
+            </div>
+          </div>
+
+          <div class="mb-3"><label class="form-label fw-bold">Supporting Attachments</label><ul id="attachmentList" class="list-group"></ul></div>
+          <div class="mb-3"><label class="form-label fw-bold">e-Invoice Attachment</label><ul id="invoiceList" class="list-group"></ul></div>
+          <div id="invoiceContext" hidden data-ref="{{ claimrefno | escape }}" data-contact="{{ user.id | escape }}" data-status="{{ claim.crc76_status | escape }}"></div>
+          {% if claim.crc76_status == "WAITING SO APPROVAL" %}
+          <div id="invoiceUploadPanel" class="mb-3" hidden><label for="invoiceFile" class="form-label">Select e-Invoice (PDF, max 10 MB)</label><input id="invoiceFile" type="file" accept=".pdf,application/pdf" class="form-control" /></div>
+          <button id="retryRemarks" type="button" class="btn btn-outline-primary mb-2" hidden>Retry invoice confirmation</button>
+          {% endif %}
+          <div id="invoiceMessage" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+
+      <div class="mt-4 d-flex align-items-center gap-3">
+        <a href="/Contract-Claim" class="btn btn-outline-danger btn-lg me-auto">
+          BACK
+        </a>
+
+        <div id="buttonGroup">
+          {% if claim.crc76_status == "DRAFT" %}
+            <a href="/Contract-Claim-Form-Edit?claimrefno={{ claimrefno | url_encode }}&amp;companyno={{ companyNo | url_encode }}" class="btn btn-primary btn-lg">Edit Claim Details</a>
+          {% elsif claim.crc76_status == "WAITING SO APPROVAL" %}
+            <button id="submitEInvoiceBtn" type="button" class="btn btn-success btn-lg" disabled>SUBMIT e-INVOICE</button>
+          {% else %}
+            <button id="submitBtn" type="button" class="btn btn-secondary btn-lg" disabled>View Mode - Cannot Edit</button>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <!-- Payment Schedule Tab -->
+
+    <div class="tab-pane fade" id="payment-schedule" role="tabpanel">
+      <!-- WORK DONE TABLE -->
+      <div id="workDoneSection" class="mb-4">
+        <h4 class="mb-3 text-primary">Work Done (Claimed Items)</h4>
+        <div class="table-responsive">
+          <table class="table table-bordered table-striped w-100">
+            <thead>
+              <tr>
+                <th style="width: 5%; text-align: center">No</th>
+                <th style="width: 55%; text-align: left">Descriptions</th>
+                <th style="width: 10%; text-align: center">UOM</th>
+                <th style="width: 10%; text-align: right">Claim Qty</th>
+                <th style="width: 20%; text-align: right">Claim Amount (RM)</th>
+                <th class="text-end">Cert. Claim Qty</th><th class="text-end">Cert. Claim Amount (RM)</th>
+              </tr>
+            </thead>
+            <tbody id="workDoneTableBody">
+              <tr id="workDoneLoadingRow">
+                <td colspan="7" class="text-center">
+                  <div class="spinner-border spinner-border-sm text-primary" role="status">
+                    <span class="visually-hidden">Loading...</span>
+                  </div>
+                  Loading work done items...
+                </td>
+              </tr>
+            </tbody>
+            <tfoot id="workDoneFooter" class="d-none"><tr class="workdone-total-row"><td colspan="3" class="text-end fw-bold">Total:</td><td></td><td id="totalWorkDoneAmount" class="numeric-cell fw-bold"></td><td></td><td id="totalCertifiedWorkDoneAmount" class="numeric-cell fw-bold"></td></tr></tfoot>
+          </table>
+              {% if existingWorkDone and existingWorkDone.size > 0 %}
+                <div class="alert alert-info mt-3">
+                  <i class="bi bi-info-circle me-2"></i>
+                  <strong>Note:</strong> This payment schedule shows work done data for claim <strong>{{ claimrefno }}</strong>.
+                </div>
+              {% endif %}
+        </div>
+      </div>
+
+      <div class="mt-4 d-flex align-items-center gap-3">
+        <a href="/Contract-Claim" class="btn btn-outline-danger btn-lg me-auto">
+          BACK
+        </a>
+      </div>
+    </div> 
+    
+
+  </div>
+  {% else %}
+    <div class="error-banner">
+      <strong>Error:</strong> Claim not found or you don't have permission to view this claim.
+      <br>
+      <a href="/Contract-Claim" class="btn btn-sm btn-outline-danger mt-2">Back to Claims List</a>
+    </div>
+  {% endif %}
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+<script>
+(() => {
+'use strict';
+// Configure authenticated same-origin endpoints which forward to the existing flows.
+// Do not expose signed HTTP trigger URLs in production page source.
+const endpoints = {load: 'https://27ea11edbb8cefab9397b401e9b670.96.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/26/workflows/5dfc531a58eb441badce1f9bb334352d/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=-g9Y1M8s7dUkkUs-fmnG6UGy7JdJsi_Ax5RPQQm8Shc', 
+                  upload: 'https://27ea11edbb8cefab9397b401e9b670.96.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/10/workflows/1e8849d0a1e44e83a067d058a736b7e5/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=PpkrrqaPrmuIxvVKWQZ1ZDyuFhiXvBhItHDdkqWIWS0', 
+                  remarks: 'https://27ea11edbb8cefab9397b401e9b670.96.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/23/workflows/e0d037d774c54582aac39df755dc02f7/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=vBvEZn7alDgidI0kOZTLfkpak0wTLMqVTC6I4vk5avg'};
+const $ = id => document.getElementById(id);
+const toNumber = value => { const n = Number(String(value ?? '').replace(/,/g,'').trim()); return Number.isFinite(n) ? n : 0; };
+const formatNumber = value => toNumber(value).toLocaleString('en-MY',{minimumFractionDigits:2,maximumFractionDigits:2});
+function populateWorkDoneTable(items) {
+ const body=$('workDoneTableBody'), footer=$('workDoneFooter'); if(!body)return;
+ body.replaceChildren(); let total=0, certified=0, number=0;
+ const claims=items.filter(x=>x.isClaimRow==='1');
+ const paths=new Set(); claims.forEach(x=>{const p=x.sortPath.split('-'); while(p.length>1){p.pop();paths.add(p.join('-'));}});
+ const seen=new Set();
+ const rows=items.filter(x=>{if(x.isClaimRow==='1')return true; if(!paths.has(x.sortPath)||seen.has(x.sortPath))return false;seen.add(x.sortPath);return true;}).sort((a,b)=>a.sortPath.localeCompare(b.sortPath));
+ if(!rows.length){const td=body.insertRow().insertCell();td.colSpan=7;td.textContent='No work done items found for this claim';footer.classList.add('d-none');return;}
+ rows.forEach(x=>{const actual=x.isClaimRow==='1', header=x.isHeader==='1';const tr=body.insertRow();tr.className=header?'workdone-header':actual?'workdone-claim-row':'workdone-subheader';
+ const values=[header?++number:'',x.paymentDescription||x.paymentScheduleDesc1||x.paymentScheduleDesc2||x.paymentScheduleDesc||'No description',actual?x.paymentUom:'',...['claimQty','claimAmount','certClaimQty','certClaimAmount'].map(k=>actual?formatNumber(x[k]):'')];
+ values.forEach((v,i)=>{const td=tr.insertCell();td.textContent=v;td.className=i===1?'description-cell':i>=3?'numeric-cell':'center-cell';if(i===1)td.style.paddingLeft=(Math.max(0,Math.min(30,toNumber(x.depth)))*16+8)+'px';});
+ if(actual){total+=toNumber(x.claimAmount);certified+=toNumber(x.certClaimAmount);}});
+ $('totalWorkDoneAmount').textContent=formatNumber(total);$('totalCertifiedWorkDoneAmount').textContent=formatNumber(certified);footer.classList.remove('d-none');
+}
+async function post(url,payload){if(!url)throw new Error('Authenticated flow endpoint is not configured.');const r=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});if(!r.ok)throw new Error('Request failed (HTTP '+r.status+')');return r;}
+let busy=false, loaded=false, invoiceExists=false, uncertain=false; const urls=[];
+const context=()=> $('invoiceContext').dataset;
+const eligible=()=>context().status==='WAITING SO APPROVAL';
+function message(text,error=false){const el=$('invoiceMessage');el.textContent=text;el.className=error?'alert alert-warning':'alert alert-info';}
+function controls(){const btn=$('submitEInvoiceBtn');if(!btn)return;btn.disabled=busy||!loaded||invoiceExists||uncertain; $('invoiceUploadPanel').hidden=!loaded||invoiceExists||uncertain; $('retryRemarks').hidden=!loaded||!invoiceExists; $('retryRemarks').disabled=busy;}
+function renderFiles(id,files){const list=$(id);list.replaceChildren();if(!files.length){const li=document.createElement('li');li.className='list-group-item text-muted';li.textContent='No attachments found.';list.append(li);return;}files.forEach(file=>{const li=document.createElement('li');li.className='list-group-item';const name=String(file.FileName||'Attachment');try{const bytes=Uint8Array.from(atob(file.FileContent),c=>c.charCodeAt(0));const ext=name.split('.').pop().toLowerCase();const mime=({pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',txt:'text/plain'})[ext]||'application/octet-stream';const url=URL.createObjectURL(new Blob([bytes],{type:mime}));urls.push(url);const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=name;if(mime==='application/octet-stream')a.download=name;li.append(a);}catch(e){li.textContent=name+' (preview unavailable)';}list.append(li);});}
+async function loadAttachments(){loaded=false;controls();try{const r=await post(endpoints.load,{ClaimRefNo:context().ref,claimRefNo:context().ref});const result=await r.json();if(!Array.isArray(result.files))throw new Error('Invalid attachment response');const files=result.files;const isInvoice=f=>String(f.Source?.Value??f.Source??'').trim().toLowerCase()==='e-invoice';invoiceExists=files.some(isInvoice);urls.splice(0).forEach(u=>URL.revokeObjectURL(u));renderFiles('attachmentList',files.filter(f=>!isInvoice(f)));renderFiles('invoiceList',files.filter(isInvoice));loaded=files.every(f=>typeof f.Source==='string'&&f.Source.trim()!==''||typeof f.Source?.Value==='string');if(!loaded)message('Attachment Source is missing. Invoice upload is disabled until it can be verified.',true);return loaded;}catch(e){message('Unable to load attachments: '+e.message,true);return false;}finally{controls();}}
+async function confirmRemarks(){const r=await post(endpoints.remarks,{claimRefNo:context().ref});const result=await r.json();if(result.success!==true)throw new Error(result.message||'Remarks update failed');message('e-Invoice submitted successfully. Claim status remains WAITING SO APPROVAL.');$('retryRemarks').hidden=true;}
+async function submit(){if(busy||!eligible()||!loaded||invoiceExists||uncertain)return;const file=$('invoiceFile').files[0];if(!file||! /\.pdf$/i.test(file.name)||file.size===0||file.size>10*1024*1024){message('Select a PDF file up to 10 MB.',true);return;}busy=true;controls();try{if(!await loadAttachments()||invoiceExists){message('Upload stopped: check existing invoice attachments.',true);return;}const reader=new FileReader();const data=await new Promise((resolve,reject)=>{reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file);});uncertain=true;await post(endpoints.upload,{ClaimRefNo:context().ref,Source:'e-Invoice',Deleted:'N',CreatedBy:context().contact,DateTime:new Date().toISOString(),Files:[{FileName:file.name,FileContent:data,FileSize:file.size,FileType:file.type||'application/pdf'}]});$('invoiceFile').value='';if(!await loadAttachments()||!invoiceExists)throw new Error('Upload not yet verified. Reload the page to check the invoice before retrying.');await confirmRemarks();}catch(e){message('Invoice submission not fully confirmed: '+e.message+'. Check attachments before retrying.',true);if(uncertain)await loadAttachments();}finally{busy=false;controls();}}
+async function retry(){if(busy||!eligible()||!loaded||!invoiceExists)return;busy=true;controls();try{await confirmRemarks();}catch(e){message('Invoice is retained; confirmation failed: '+e.message,true);}finally{busy=false;controls();}}
+function init(){if(!$('invoiceContext'))return;['claimAmount','certClaimAmount'].forEach(id=>{$(id).value='RM '+formatNumber($(id).value);});populateWorkDoneTable(Array.from($('workDoneData').children,x=>({...x.dataset})));$('submitEInvoiceBtn')?.addEventListener('click',submit);$('retryRemarks')?.addEventListener('click',retry);loadAttachments();}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
+window.addEventListener('pagehide',()=>urls.forEach(u=>URL.revokeObjectURL(u)));
+})();
+</script>
+</body>
+</html>

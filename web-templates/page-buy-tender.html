@@ -1,0 +1,582 @@
+{% assign contactId = user.id %}
+
+  {% comment %}
+    ============================================================
+    VENDOR MASTER 
+    ============================================================
+    This fetches login vendor information to the system
+    ============================================================
+  {% endcomment %}
+
+
+{% fetchxml vendor %}
+<fetch top="1">
+  <entity name="crc76_app_vendor_master_trx">
+    <attribute name="crc76_companyname" />
+    <attribute name="crc76_companyno" />
+    <attribute name="crc76_contactid" />
+    <attribute name="crc76_companyemail" />
+    <attribute name="crc76_app_vendor_master_trxid" />
+    <filter>
+      <condition attribute="crc76_contactid" operator="eq" value="{{ contactId }}" />
+    </filter>
+  </entity>
+</fetch>
+{% endfetchxml %}
+
+{% assign vendorSize = vendor.results.entities.size %}
+
+{% if vendorSize > 0 %}
+  {% assign companyNo = vendor.results.entities[0].crc76_companyno %}
+  
+  <div class="table-responsive" style="width: 90%; margin: 0 auto;">
+    <h3 class="mb-4">
+      List of eligible tenders / quotations for
+      <span>{{ vendor.results.entities[0].crc76_companyname }}</span>
+    </h3>
+
+    <!-- ============================================================ -->
+    <!-- ADDED: AWARDED TENDER & ARCHIVED TENDER LINKS -->
+    <!-- ============================================================ -->
+    <div style="margin-bottom: 20px; display: flex; gap: 15px; justify-content: flex-end;">
+      <a href="/Buy-Tender" style="background-color: #28a745; color: white; padding: 8px 16px; text-decoration: none; border-radius: 5px; font-weight: bold;">
+        🟢 Active Tender
+      </a>
+      <a href="/Archived-Tender" style="background-color: #6c757d; color: white; padding: 8px 16px; text-decoration: none; border-radius: 5px; font-weight: bold;">
+        📦 Archived Tender
+      </a>
+    </div>
+
+
+    <!-- <p style="font-size: 16px; color: #6c757d; font-style: italic; font-weight: bold;"> -->
+    <p style="font-size: 16px; color: #000000; font-style: italic; font-weight: bold;">
+    ***If your payment has been successfully processed, 
+    please allow a few minutes for the system to refresh and 
+    reflect the updated status.
+    </p>
+
+ 
+    {% comment %}
+    ============================================================
+    VENDOR REGISTRATIONS - FETCH ALL APPROVED UPKJ REGISTRATIONS
+    ============================================================
+    This fetches ALL approved UPKJ registrations for the vendor
+    ============================================================
+    {% endcomment %}    
+
+    {% fetchxml registrations %}
+    <fetch>
+      <entity name="crc76_app_vendor_registrations">
+        <attribute name="crc76_regtype" />
+        <attribute name="crc76_regstatus" />
+        <attribute name="crc76_class" />
+        <attribute name="crc76_grade" />
+        <attribute name="crc76_head" />
+        <attribute name="crc76_category" />
+        <attribute name="crc76_subhead" />
+        <attribute name="crc76_specialty" />
+        <attribute name="crc76_isbumiputera" />
+        <filter>
+          <condition attribute="crc76_contactid" operator="eq" value="{{ contactId }}" />
+          <condition attribute="crc76_regstatus" operator="eq" value="Approved" />
+          <condition attribute="crc76_deleted" operator="eq" value="N" />
+        </filter>
+      </entity>
+    </fetch>
+    {% endfetchxml %}
+
+
+
+    {% comment %}
+    =================================================================================
+    TENDER MASTER - FETCH ALL TENDER MASTER 
+    =================================================================================
+    This fetches ALL approved, pusblished, and not archieved tender master 
+    =================================================================================
+    {% endcomment %}    
+
+    {% fetchxml tenders %}
+    <fetch>
+
+        <!--  <entity name="crc76_app_tender_master"> -->
+        <!--  <entity name="crc76_app_tender_master_match"> -->
+      <entity name="crc76_app_tender_master_match">
+        <attribute name="crc76_externalprimarykey" />
+        <attribute name="crc76_awarded" />
+        <attribute name="crc76_tenderno" />
+        <attribute name="crc76_tenderrefno"/>
+        <attribute name="crc76_tendername" />
+        <attribute name="crc76_tenderpublishdate" />
+        <attribute name="crc76_tenderdocfee" />
+        <attribute name="crc76_tenderclosingdate" />
+        <filter>
+          <condition attribute="crc76_tenderstatus" operator="eq" value="APPROVED" />
+          <condition attribute="crc76_published" operator="eq" value="Y" />
+          <condition attribute="crc76_archived" operator="eq" value="N" />
+          <condition attribute="crc76_contactid" operator="eq" value="{{ contactId }}" />
+        </filter>
+        <order attribute="crc76_tenderpublishdate" descending="true" />
+      </entity>
+    </fetch>
+    {% endfetchxml %}
+
+
+
+
+
+    <table class="table table-bordered table-striped align-middle">
+      <thead class="table-dark">
+        <tr>
+          <th>No.</th>
+          <th>Published Date</th>
+          <th>Tender No.<br/>Tender Name</th>
+          <th>Document Fee</th>
+          <th>Qualifications/Requirements</th>
+          <th>Closing Date</th>
+          <th>Status</th>
+          <th>Successful Tenderer</th>
+          <th>Action</th>
+          <th>Receipt</th>
+        </tr>
+      </thead>
+
+      
+      <tbody>
+        {% assign foundTenders = false %}
+        {% assign rowIndex = 1 %}
+
+        {% for tender in tenders.results.entities %}
+          {% assign tenderID = tender.crc76_externalprimarykey %}
+          {% assign tenderNo = tender.crc76_tenderno %}
+          
+          <!-- Fetch qualifications for THIS tender using tenderID -->
+          {% fetchxml tenderQualifications %}
+          <fetch>
+            <entity name="crc76_app_tender_master_qualification">
+              <attribute name="crc76_tenderid" />
+              <attribute name="crc76_requirementtype" />
+              <attribute name="crc76_class" />
+              <attribute name="crc76_head" />
+              <attribute name="crc76_subhead" />
+              <attribute name="crc76_grade" />
+              <attribute name="crc76_category" />
+              <attribute name="crc76_specialty" />
+              <attribute name="crc76_bumiputera" />
+              <attribute name="crc76_ssmregrequirement" />
+              <attribute name="crc76_tenderrefno" />
+              <filter>
+                <condition attribute="crc76_tenderid" operator="eq" value="{{ tenderID }}" />
+                <condition attribute="crc76_deleted" operator="eq" value="N" />
+              </filter>
+            </entity>
+          </fetch>
+          {% endfetchxml %}
+ 
+          
+    {% comment %}
+        ============================================================
+        SIMPLE AMOUNT FORMATTING - THIS WILL WORK
+        ============================================================
+    {% endcomment %}
+
+    {% assign raw_amount = tender.crc76_tenderdocfee | default: 0 %}
+
+    {% comment %}Convert to string and fix decimal places{% endcomment %}
+    {% assign amount_str = raw_amount | append: "" %}
+
+    {% if amount_str contains "." %}
+        {% assign parts = amount_str | split: "." %}
+        {% assign whole = parts[0] %}
+        {% assign fraction = parts[1] %}
+        
+        {% if fraction.size == 1 %}
+            {% assign fraction = fraction | append: "0" %}
+        {% elsif fraction.size == 0 %}
+            {% assign fraction = "00" %}
+        {% else %}
+            {% assign fraction = fraction | slice: 0, 2 %}
+        {% endif %}
+        
+        {% assign formatted_amount = whole | append: "." | append: fraction %}
+    {% else %}
+        {% assign formatted_amount = amount_str | append: ".00" %}
+    {% endif %}
+
+
+
+          <!-- For now, show ALL tenders -->
+          {% assign matched = true %}
+          {% assign foundTenders = true %}
+          
+          <!-- Get matching registration -->
+          {% assign matchingRegistration = nil %}
+          {% if registrations.results.entities.size > 0 %}
+            {% assign matchingRegistration = registrations.results.entities[0] %}
+          {% endif %}
+
+          {% if matched %}
+            <tr>
+              <td>{{ rowIndex }}</td>
+              <td>{{ tender.crc76_tenderpublishdate | date: "dd/MM/yyyy" }}</td>
+              <td>
+                {{ tender.crc76_tenderno }}<br/>
+                <small>{{ tender.crc76_tendername }}</small>
+               </td>
+              <td>RM {{ formatted_amount }}</td>
+              <td>
+                <!-- DISPLAY QUALIFICATIONS FOR THIS TENDER -->
+                {% if tenderQualifications.results.entities.size > 0 %}
+                  <!-- Show REAL qualifications -->
+                  {% for qual in tenderQualifications.results.entities %}
+                    <div style='background-color: #f8f9fa; padding: 8px; border-left: 4px solid #6c757d; margin-bottom: 8px;'>
+                      <strong>Tender Requirement {{ forloop.index }}:</strong><br/>
+                      
+                      {% if qual.crc76_requirementtype %}
+                        <strong>{{ qual.crc76_requirementtype }}</strong>
+                        {% if qual.crc76_ssmregrequirement %}
+                          ({{ qual.crc76_ssmregrequirement }})
+                        {% endif %}
+                        <br/>
+                      {% endif %}
+                      
+                      <!-- UPKJ Requirements -->
+                      {% if qual.crc76_requirementtype == "UPKJ" %}
+                        {% if qual.crc76_class and qual.crc76_class != "" %}
+                          • Class: {{ qual.crc76_class }}<br/>
+                        {% else %}
+                          • Class: 
+                          <span class="text-muted">
+                            Not specified
+                          </span><br/>
+                        {% endif %}
+                        
+                        {% if qual.crc76_head and qual.crc76_head != "" %}
+                          • Head: {{ qual.crc76_head }}<br/>
+                        {% else %}
+                          • Head: 
+                          <span class="text-muted">
+                            Not specified
+                          </span><br/>
+                        {% endif %}
+                        
+                        {% if qual.crc76_subhead and qual.crc76_subhead != "" %}
+                          • Subhead: {{ qual.crc76_subhead }}<br/>
+                        {% else %}
+                          • Subhead: 
+                          <span class="text-muted">
+                            Not specified
+                          </span><br/>
+                        {% endif %}
+                      
+                      <!-- CIDB Requirements -->
+                      {% elsif qual.crc76_requirementtype == "CIDB" %}
+                        {% if qual.crc76_grade and qual.crc76_grade != "" %}
+                          • Grade: {{ qual.crc76_grade }}<br/>
+                        {% else %}
+                          • Grade: 
+                          <span class="text-muted">
+                            Not specified
+                          </span><br/>
+                        {% endif %}
+                        
+                        {% if qual.crc76_category and qual.crc76_category != "" %}
+                          • Category: {{ qual.crc76_category }}<br/>
+                        {% else %}
+                          • Category: 
+                          <span class="text-muted">
+                            Not specified
+                          </span><br/>
+                        {% endif %}
+                        
+                        {% if qual.crc76_specialty and qual.crc76_specialty != "" %}
+                          • Specialty: {{ qual.crc76_specialty }}<br/>
+                        {% else %}
+                          • Specialty: 
+                          <span class="text-muted">
+                            Not specified
+                          </span><br/>
+                        {% endif %}
+                      {% endif %}
+                      
+                      <!-- Bumiputera requirement (common for both) -->
+                      {% if qual.crc76_bumiputera and qual.crc76_bumiputera != "" %}
+                        • Bumiputera: {% if qual.crc76_bumiputera == "Y" %}Yes{% elsif qual.crc76_bumiputera == "N" %}No{% else %}{{ qual.crc76_bumiputera }}{% endif %}
+                      {% else %}
+                        • Bumiputera: 
+                        <span class="text-muted">
+                          Not specified
+                        </span>
+                      {% endif %}
+                    </div>
+                  {% endfor %}
+
+
+                {% else %}
+                  <!-- No qualifications found for this tender -->
+                  <div style='background-color: #f8f9fa; padding: 8px; border-left: 4px solid #6c757d; margin-bottom: 8px;'>
+                    <strong>Tender Requirement 1:</strong><br/>
+                    <strong>UPKJ</strong><br/>
+                    • Class: <span class="text-muted">Not specified</span><br/>
+                    • Head: <span class="text-muted">Not specified</span><br/>
+                    • Subhead: <span class="text-muted">Not specified</span><br/>
+                    • Bumiputera: <span class="text-muted">Not specified</span>
+                  </div>
+                {% endif %}
+                
+                <!-- SHOW VENDOR REGISTRATION -->
+                {% if matchingRegistration %}
+                  <div style='background-color: #e8f5e8; padding: 8px; border-left: 4px solid #28a745;'>
+                    <strong>✓ Your Registration:</strong><br/>
+                    
+                    {% if matchingRegistration.crc76_regtype %}
+                      <strong>{{ matchingRegistration.crc76_regtype }}</strong><br/>
+                    {% else %}
+                      <strong>UPKJ</strong><br/>
+                    {% endif %}
+                    
+                    <!-- UPKJ Registration Fields -->
+                    {% if matchingRegistration.crc76_regtype == "UPKJ" or matchingRegistration.crc76_regtype == nil %}
+                      {% if matchingRegistration.crc76_class and matchingRegistration.crc76_class != "" %}
+                        • Class: {{ matchingRegistration.crc76_class }}<br/>
+                      {% else %}
+                        • Class: <span class="text-muted">Not registered</span><br/>
+                      {% endif %}
+                      
+                      {% if matchingRegistration.crc76_head and matchingRegistration.crc76_head != "" %}
+                        • Head: {{ matchingRegistration.crc76_head }}<br/>
+                      {% else %}
+                        • Head: <span class="text-muted">Not registered</span><br/>
+                      {% endif %}
+                      
+                      {% if matchingRegistration.crc76_subhead and matchingRegistration.crc76_subhead != "" %}
+                        • Subhead: {{ matchingRegistration.crc76_subhead }}<br/>
+                      {% else %}
+                        • Subhead: <span class="text-muted">Not registered</span><br/>
+                      {% endif %}
+                    
+                    <!-- CIDB Registration Fields -->
+                    {% elsif matchingRegistration.crc76_regtype == "CIDB" %}
+                      {% if matchingRegistration.crc76_grade and matchingRegistration.crc76_grade != "" %}
+                        • Grade: {{ matchingRegistration.crc76_grade }}<br/>
+                      {% else %}
+                        • Grade: <span class="text-muted">Not registered</span><br/>
+                      {% endif %}
+                      
+                      {% if matchingRegistration.crc76_category and matchingRegistration.crc76_category != "" %}
+                        • Category: {{ matchingRegistration.crc76_category }}<br/>
+                      {% else %}
+                        • Category: <span class="text-muted">Not registered</span><br/>
+                      {% endif %}
+                      
+                      {% if matchingRegistration.crc76_specialty and matchingRegistration.crc76_specialty != "" %}
+                        • Specialty: {{ matchingRegistration.crc76_specialty }}<br/>
+                      {% else %}
+                        • Specialty: <span class="text-muted">Not registered</span><br/>
+                      {% endif %}
+                    {% endif %}
+                    
+                    <!-- Bumiputera (common for both) -->
+                    {% if matchingRegistration.crc76_isbumiputera %}
+                      • Bumiputera: {% if matchingRegistration.crc76_isbumiputera == "Y" %}Yes{% elsif matchingRegistration.crc76_isbumiputera == "N" %}No{% else %}{{ matchingRegistration.crc76_isbumiputera }}{% endif %}
+                    {% else %}
+                      • Bumiputera: <span class="text-muted">Not registered</span>
+                    {% endif %}
+                  </div>
+                {% endif %}
+               </td>
+              <td>{{ tender.crc76_tenderclosingdate | date: "dd/MM/yyyy" }}</td>
+              
+              <td>
+                {% assign closingComparable = tender.crc76_tenderclosingdate | date: "yyyy-MM-dd" %}
+                {% assign todayComparable = "now" | date: "yyyy-MM-dd" %}
+                
+                {% fetchxml payments %}
+                <fetch>
+                  <entity name="crc76_app_tender_master_docpurchase">
+                    <attribute name="crc76_paymentstatus" />
+                    <filter>
+                      <condition attribute="crc76_tenderrefno" operator="eq" value="{{ tender.crc76_tenderno }}" />
+                      <condition attribute="crc76_companyid" operator="eq" value="{{ companyNo }}" />
+                    </filter>
+                  </entity>
+                </fetch>
+                {% endfetchxml %}    
+                
+                {% assign successFound = false %}
+                {% for payment in payments.results.entities %}
+                  {% if payment.crc76_paymentstatus == "SUCCESS" %}
+                    {% assign successFound = true %}
+                  {% endif %}
+                {% endfor %}
+                
+                {% if closingComparable > todayComparable %}
+                  {% if successFound %}
+                    <span class="badge bg-primary">COLLECTED</span>
+                  {% else %}
+                    <span class="badge bg-success">NEW</span>
+                  {% endif %}
+                {% else %}
+                  {% if tender.crc76_awarded == "Y" %}
+                    <span class="badge bg-warning text-dark">AWARDED</span>
+                  {% else %}
+                    <span class="badge bg-danger">CLOSED</span>
+                  {% endif %}
+                {% endif %}
+              </td>
+              
+              <td>
+                {% assign tenderIDforAward = tender.crc76_externalprimarykey %}
+                {% fetchxml awardedTenderer %}
+                <fetch top="1">
+                  <entity name="crc76_app_award_contract">
+                    <attribute name="crc76_vendorname" />
+                    <filter>
+                      <condition attribute="crc76_tenderid" operator="eq" value="{{ tenderIDforAward }}" />
+                    </filter>
+                  </entity>
+                </fetch>
+                {% endfetchxml %}
+                
+                {% if awardedTenderer.results.entities.size > 0 %}
+                  <small>{{ awardedTenderer.results.entities[0].crc76_vendorname }}</small>
+                {% else %}
+                  <span class="text-muted">-</span>
+                {% endif %}
+              </td>
+              
+          <td>
+            {% assign closingComparable = tender.crc76_tenderclosingdate | date: "yyyy-MM-dd" %}
+            {% assign todayComparable = "now" | date: "yyyy-MM-dd" %}
+
+            {% fetchxml payments %}
+            <fetch>
+              <entity name="crc76_app_tender_master_docpurchase">
+                <attribute name="crc76_paymentstatus" />                
+                <filter>
+                  <condition attribute="crc76_tenderrefno" operator="eq" value="{{ tender.crc76_tenderno }}" />
+                  <condition attribute="crc76_companyid" operator="eq" value="{{ companyNo }}" />
+                </filter>
+              </entity>
+            </fetch>
+            {% endfetchxml %}
+
+            {% assign successFound = false %}
+            {% for payment in payments.results.entities %}
+              {% if payment.crc76_paymentstatus == "SUCCESS" %}
+                {% assign successFound = true %}
+              {% endif %}
+            {% endfor %}
+
+            {% if successFound %}
+              <!-- ✅ SUCCESS payment: show both buttons -->
+              <div class="d-flex flex-column gap-2">
+                <a class="btn btn-sm btn-outline-primary w-100 text-center" style="max-width: 500px;"
+                  href="/Ranking-Tender?tenderNo={{ tender.crc76_tenderno }}&fee={{ tender.crc76_tenderdocfee }}">
+                  <i class="bi bi-bar-chart"></i> SEE RANKING
+                </a>
+                <button type="button" class="btn btn-sm btn-outline-secondary w-100 text-center" 
+                        style="max-width: 500px;" 
+                        onclick="downloadFile('{{ tender.crc76_tenderrefno }}', '{{ vendor.results.entities[0].crc76_companyemail }}', '{{ rowIndex }}')">
+                  DOWNLOAD FILE
+                </button>
+                <!-- Status message for THIS tender only -->
+                <div id="status{{ rowIndex }}" class="mt-1" style="display:none; font-size: 12px; font-weight: bold;"></div>
+              </div>
+            {% elsif closingComparable <= todayComparable %}
+              <!-- 🕒 Closing date passed, but no successful payment: only SEE RANKING -->
+              <a class="btn btn-sm btn-outline-primary w-100 text-center" style="max-width: 500px;"
+                href="/Ranking-Tender?tenderNo={{ tender.crc76_tenderno }}&fee={{ tender.crc76_tenderdocfee }}">
+                <i class="bi bi-bar-chart"></i> SEE RANKING
+              </a>
+            {% else %}
+              <!-- 💳 No payment yet and still open: show BUY DOCUMENT -->
+              <a class="btn btn-sm btn-outline-success w-100 text-center" style="max-width: 500px;"
+                href="/Payment-Gateway?tenderNo={{ tender.crc76_tenderno }}&fee={{ tender.crc76_tenderdocfee }}&tenderID={{ tender.crc76_externalprimarykey }}">
+                BUY DOCUMENT
+              </a>
+            {% endif %}
+          </td>
+              <td>
+                {% if successFound %}
+                  <a class="btn btn-sm btn-outline-info" href="/Payment-Receipt/?tenderNo={{ tender.crc76_tenderno }}&companyNo={{ companyNo }}" target="_blank">
+                    Receipt
+                  </a>
+                {% endif %}
+              </td>
+            </tr>
+            {% assign rowIndex = rowIndex | plus: 1 %}
+          {% endif %}
+        {% endfor %}
+
+        {% unless foundTenders %}
+          <tr>
+            <td colspan="10" class="text-center text-danger py-3">
+              No eligible tenders available at this time.
+            </td>
+          </tr>
+        {% endunless %}
+      </tbody>
+    </table>
+  </div>
+
+  <div id="statusMessage" style="display:none; margin-top:10px; font-weight:bold;"></div>
+
+  <script>
+  async function downloadFile(tenderNo, vendorMail, rowId) {
+    //flow: Send Mail After Pay
+    const flowUrl = "https://27ea11edbb8cefab9397b401e9b670.96.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/f79bb0f79c754d48a7c7fa174495e80d/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=8AHdDBBMxel-Q45dsdedx2grJyCFJKVlKqHk6dHuMOA";
+
+    // Get the specific status div for this tender row
+    const statusDiv = document.getElementById("status" + rowId);
+    statusDiv.style.display = "block";
+    statusDiv.textContent = "Processing your request for " + tenderNo + "...";
+    statusDiv.style.color = "blue";
+
+    if (!vendorMail) {
+      statusDiv.textContent = "⚠ No vendor email found for " + tenderNo;
+      statusDiv.style.color = "red";
+      return;
+    }
+
+    try {
+      const response = await fetch(flowUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          TenderNo: tenderNo,
+          CompanyEmail: vendorMail
+        })
+      });
+
+      if (response.ok) {
+      //  statusDiv.textContent = 
+      //  "✅ The attachment of " + tenderNo + " has been sent to " + vendorMail +". ***If you don't see it in your inbox, please check your Junk / Spam folder.";
+      //  statusDiv.style.color = "green";
+      statusDiv.innerHTML =
+      "✅ The attachment for " + tenderNo + " has been sent to " + vendorMail +
+      ". <br><br><span style='color: red;'>If you don't see it in your inbox, please check your Junk / Spam folder.</span>";
+      statusDiv.style.color = "green";
+
+
+      } else {
+        statusDiv.textContent = "❌ Failed to send attachment of " + tenderNo;
+        statusDiv.style.color = "red";
+      }
+    } catch (err) {
+      console.error(err);
+      statusDiv.textContent = "⚠️ Error occurred while processing " + tenderNo;
+      statusDiv.style.color = "red";
+    }
+
+    setTimeout(() => {
+      statusDiv.style.display = "none";
+    }, 5000);
+  }
+</script>
+
+{% else %}
+  <div class="alert alert-warning d-flex align-items-center" role="alert">
+    <i class="bi bi-person-x me-2"></i>
+    No matching vendor record found for your account.
+  </div>
+{% endif %}

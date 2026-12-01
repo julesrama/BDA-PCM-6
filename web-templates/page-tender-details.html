@@ -1,0 +1,163 @@
+ {% assign tenderNo = request.params.tenderNo %}
+{% assign contactId = user.id %}
+
+<!-- Fetch vendor information -->
+{% fetchxml vendor %}
+<fetch top="1">
+  <entity name="crc76_app_vendor_master_trx">
+    <attribute name="crc76_companyname" />
+    <attribute name="crc76_contactid" />
+    <filter>
+      <condition attribute="crc76_contactid" operator="eq" value="{{ contactId }}" />
+    </filter>
+  </entity>
+</fetch>
+{% endfetchxml %}
+
+<!-- Fetch tender details -->
+{% fetchxml tender %}
+<fetch>
+  <entity name="crc76_app_tender_master">
+      <attribute name="crc76_externalprimarykey" />
+      <attribute name="crc76_tenderno" />
+      <attribute name="crc76_tendername" />
+      <attribute name="crc76_tenderpublishdate" />
+      <attribute name="crc76_tenderdocdeadline" />
+      <attribute name="crc76_tenderdocfee" />
+      <attribute name="crc76_tenderclosingdate" />
+    <filter>
+      <condition attribute="crc76_tenderno" operator="eq" value="{{ tenderNo }}" />
+    </filter>
+  </entity>
+</fetch>
+{% endfetchxml %}
+
+<!-- Check if vendor exists and tender is found -->
+{% if vendor.results.entities.size == 0 %}
+  <div class="alert alert-danger">
+    <i class="bi bi-exclamation-triangle-fill"></i> No vendor record found for your account.
+  </div>
+{% elsif tender.results.entities.size == 0 %}
+  <div class="alert alert-danger">
+    <i class="bi bi-exclamation-triangle-fill"></i> Tender not found or you don't have permission to view it.
+  </div>
+{% else %}
+  {% assign tender = tender.results.entities[0] %}
+  {% assign vendor = vendor.results.entities[0] %}
+
+  <div class="container tender-details">
+    <!-- Header Section -->
+    <div class="row mb-4">
+      <div class="col-md-8">
+        <h2>Archived Tender</h2>
+        <p>Type :	Tender </p>
+        <p>Reference No. : {{ tender.crc76_tenderno }} </p>
+        <p>Title : {{ tender.crc76_tendername }}</p>
+        <p>Document Fee : RM{{ tender.crc76_tenderdocfee }}</p>
+        <p>Published : {{ tender.crc76_tenderpublishdate | date: "dd/MM/yyyy" }}</p>
+        <p>Closing Date : {{ tender.crc76_tenderclosingdate | date: "dd/MM/yyyy" }}</p>
+      </div>
+      <!-- <div class="col-md-4 text-end">
+        <span class="badge bg-{% if tender.crc76_tenderstatus == 'CLOSED' %}success{% else %}secondary{% endif %}">
+          Document Fee : {{ tender.crc76_tenderdocfee }}
+        </span>
+      </div> -->
+    </div>
+
+     <!--   <div class="card mb-4">
+      <div class="card-header bg-primary text-white">
+        <h5 class="mb-0">Tender Overview</h5>
+      </div>
+      <div class="card-body">
+        <div class="row">
+          <div class="col-md-6">
+            <h6>Description</h6>
+            <p>{{ tender.crc76_tenderdescription | default: "No description provided" }}</p>
+            
+            <h6 class="mt-4">Procurement Details</h6>
+            <p><strong>Method:</strong> {{ tender.crc76_procurementmethod | default: "Not specified" }}</p>
+            <p><strong>Estimated Value:</strong> RM {{ tender.crc76_estimatedvalue | default: "Not specified" }}</p>
+            <p><strong>Location:</strong> {{ tender.crc76_location | default: "Not specified" }}</p>
+          </div>
+          <div class="col-md-6">
+            <h6>Key Dates</h6>
+            <p><strong>Document Collection Deadline:</strong> {{ tender.crc76_tenderdocdeadline | date: "dd/MM/yyyy" }}</p>
+            <p><strong>Closing Date:</strong> {{ tender.crc76_tenderclosingdate | date: "dd/MM/yyyy" }}</p>
+            <p><strong>Document Fee:</strong> RM {{ tender.crc76_tenderdocfee }}</p>
+            
+            <h6 class="mt-4">Contact Information</h6>
+            <p><strong>Person:</strong> {{ tender.crc76_contactperson | default: "Not specified" }}</p>
+            <p><strong>Email:</strong> <a href="mailto:{{ tender.crc76_contactemail }}">{{ tender.crc76_contactemail | default: "Not specified" }}</a></p>
+            <p><strong>Phone:</strong> {{ tender.crc76_contactphone | default: "Not specified" }}</p>
+          </div>
+        </div>
+      </div>
+    </div> -->
+
+    <!-- Documents Section -->
+  <!--   <div class="card mb-4">
+      <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
+        <h5 class="mb-0">Tender Documents</h5>
+        <span class="badge bg-light text-dark">
+          {{ tender.documents.results.entities.size }} document(s)
+        </span>
+      </div>
+      <div class="card-body">
+        {% if tender.documents.results.entities.size > 0 %}
+          <div class="table-responsive">
+            <table class="table table-striped">
+              <thead>
+                <tr>
+                  <th>Document</th>
+                  <th>Description</th>
+                  <th>Required</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for document in tender.documents.results.entities %}
+                  <tr>
+                    <td>{{ document.crc76_documentname }}</td>
+                    <td>{{ document.crc76_description | default: "No description" }}</td>
+                    <td>
+                      {% if document.crc76_isrequired %}
+                        <span class="badge bg-danger">Required</span>
+                      {% else %}
+                        <span class="badge bg-secondary">Optional</span>
+                      {% endif %}
+                    </td>
+                    <td>
+                      <a href="{{ document.crc76_documenturl }}" class="btn btn-sm btn-outline-primary" target="_blank">
+                        <i class="bi bi-download"></i> Download
+                      </a>
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <div class="alert alert-warning">
+            <i class="bi bi-exclamation-triangle"></i> No documents available for this tender.
+          </div>
+        {% endif %}
+      </div>
+    </div>
+ -->
+    <!-- Action Buttons -->
+    <div class="row mb-4">
+      <div class="col-md-6">
+        <a href="/Buy-Tender" class="btn btn-outline-secondary">
+          <i class="bi bi-arrow-left"></i> Back to Tender List
+        </a>
+      </div>
+      <div class="col-md-6 text-end">
+        <button class="btn btn-primary me-2" id="purchaseBtn">
+          <i class="bi bi-cart-check"></i> Purchase Documents
+        </button>
+      </div>
+    </div>
+  </div>
+
+
+{% endif %}

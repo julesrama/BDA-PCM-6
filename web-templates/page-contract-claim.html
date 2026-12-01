@@ -1,0 +1,560 @@
+<!-- Fetch User Master to get companyNo for logged-in user -->
+{% assign currentUserId = user.id %}
+{% fetchxml UserMaster %}
+<fetch>
+  <entity name="crc76_app_user_master">
+    <attribute name="crc76_companyno" />
+    <attribute name="crc76_contactid" />
+    <filter>
+      <condition attribute="crc76_contactid" operator="eq" value="{{ currentUserId }}" />
+      <condition attribute="crc76_deleted" operator="eq" value="N" />
+    </filter>
+  </entity>
+</fetch>
+{% endfetchxml %}
+
+{% assign user = UserMaster.results.entities[0] %}
+{% assign companyNo = user.crc76_companyno %}
+
+<!-- Fetch Award Contracts for the same company -->
+{% fetchxml AwardContracts %}
+<fetch>
+  <entity name="crc76_app_award_contract">
+    <attribute name="crc76_contractno" />
+    <attribute name="crc76_awardtitle" />
+    <attribute name="crc76_companyid" />
+    <filter>
+      <condition attribute="crc76_companyid" operator="eq" value="{{ companyNo }}" />
+    </filter>
+  </entity>
+</fetch>
+{% endfetchxml %}
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Contract Progress Claim</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    .contract-header {
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      font-weight: bold;
+      padding: 10px 15px;
+      background-color: #f8f9fa;
+      border: 1px solid #dee2e6;
+      border-radius: 5px;
+      margin-bottom: 5px;
+      transition: background-color 0.3s;
+    }
+    .contract-header:hover {
+      background-color: #e9ecef;
+    }
+    .contract-header span.toggle-icon {
+      align-self: flex-end;
+      font-size: 1.2rem;
+      margin-top: -22px;
+    }
+    .claim-list {
+      padding: 0.5rem 1rem;
+      display: none;
+      border-left: 1px solid #dee2e6;
+      border-right: 1px solid #dee2e6;
+      border-bottom: 1px solid #dee2e6;
+      background-color: white;
+      transition: all 0.3s ease;
+    }
+    .claim-list a {
+      display: block;
+      padding: 6px 0;
+      color: #0d6efd;
+      text-decoration: none;
+      border-bottom: 1px solid #e9ecef;
+      transition: background-color 0.3s, padding 0.3s;
+    }
+    .claim-list a:last-child { border-bottom: none; }
+    .claim-list a:hover { text-decoration: underline; background-color: #f8f9fa; }
+    .clickable-ref { color: #0d6efd !important; text-decoration: none; }
+    .clickable-ref:hover { text-decoration: underline; }
+    .table-dark { background-color: #8AB458 !important; color: white; }
+    
+    /* Highlight new claim */
+    .new-claim {
+      background-color: #e8f5e8 !important;
+      padding: 8px !important;
+      border-radius: 4px;
+      animation: highlightFade 3s ease-out;
+    }
+    @keyframes highlightFade {
+      0% { background-color: #e8f5e8; }
+      100% { background-color: transparent; }
+    }
+    
+    /* Scrollable contract list */
+    #contractList {
+      max-height: 500px;
+      overflow-y: auto;
+      padding-right: 5px;
+    }
+    
+    /* Refresh button */
+    #refreshBtn .fa-spin {
+      animation: fa-spin 1s infinite linear;
+    }
+    @keyframes fa-spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    
+    /* Toast notification */
+    .toast-container {
+      z-index: 1055;
+    }
+    .toast {
+      background-color: white;
+      border: 1px solid rgba(0,0,0,.1);
+      box-shadow: 0 .5rem 1rem rgba(0,0,0,.15);
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+    .container { flex: 1; }
+    footer { margin-top: auto; }
+
+    #claimDetailsBody td {
+      text-align: center;
+      vertical-align: middle;
+    }
+    
+    .no-contracts {
+      padding: 20px;
+      text-align: center;
+      color: #6c757d;
+      border: 1px dashed #dee2e6;
+      border-radius: 5px;
+    }
+
+    /* Loading overlay */
+    .loading-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background-color: rgba(255, 255, 255, 0.8);
+      display: none;
+      justify-content: center;
+      align-items: center;
+      z-index: 9999;
+    }
+    .loading-spinner {
+      width: 50px;
+      height: 50px;
+      border: 5px solid #f3f3f3;
+      border-top: 5px solid #8AB458;
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+    }
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    .claim-history-table { min-width: 760px; }
+    .claim-history-table thead th { background-color: #8AB458; color: white; text-align: center; vertical-align: middle; }
+    #claimDetailsBody td { overflow-wrap: anywhere; }
+    #claimDetailsBody .trail-remarks { text-align: left; white-space: pre-wrap; min-width: 140px; }
+    .claim-list .selected-claim { background: #e8f5e8; font-weight: bold; }
+  </style> 
+</head>
+<body>
+  
+<!-- Loading overlay -->
+<div class="loading-overlay" id="loadingOverlay">
+  <div class="loading-spinner"></div>
+</div>
+
+<div class="container mt-4">
+  <h2 class="mb-4">Contract Progress Claim</h2>
+
+  <div class="container-fluid mt-4">
+    <div class="row">
+      <!-- Left Panel -->
+      <div class="col-md-4">
+        <h5>Contracts</h5>
+        <div class="input-group mb-3">
+          <input type="text" id="searchInput" class="form-control" placeholder="Search contracts...">
+          <button id="refreshBtn" class="btn btn-outline-secondary" type="button" title="Refresh claims list">
+            <i class="fas fa-sync-alt"></i>
+          </button>
+          <a href="/Contract-Claim-Form" class="btn btn-primary">
+            <i class="fas fa-plus me-1"></i> Add New Claim
+          </a>
+        </div>
+
+        <div id="contractList">
+          {% if companyNo != blank and AwardContracts.results.entities.size > 0 %}
+            {% for contract in AwardContracts.results.entities %}
+              <div class="contract-box" data-contract="{{ contract.crc76_contractno | downcase }} {{ contract.crc76_awardtitle | downcase }}" data-contractno="{{ contract.crc76_contractno }}">
+                <div class="contract-header" onclick="toggleContract(this)">
+                  <strong>{{ contract.crc76_contractno }}</strong>
+                  <small>{{ contract.crc76_awardtitle }}</small>
+                  <span class="toggle-icon">+</span>
+                </div>
+                <div class="claim-list">
+                  {% fetchxml ContractClaims %}
+                  <fetch>
+                    <entity name="crc76_app_claimmasters">
+                      <attribute name="crc76_contractno" />
+                      <attribute name="crc76_claimrefno" />
+                      <attribute name="crc76_status" />
+                      <filter>
+                        <condition attribute="crc76_companyno" operator="eq" value="{{ companyNo }}" />
+                        <condition attribute="crc76_contractno" operator="eq" value="{{ contract.crc76_contractno }}" />
+                      </filter>
+                      <order attribute="crc76_claimrefno" descending="true" />
+                    </entity>
+                  </fetch>
+                  {% endfetchxml %}
+
+                  {% if ContractClaims.results.entities.size > 0 %}
+                    {% for claim in ContractClaims.results.entities %}
+                      {% fetchxml ClaimStatusTrail %}
+                      <fetch>
+                        <entity name="crc76_app_claim_status_trail">
+                          <attribute name="crc76_claimrefno" />
+                          <attribute name="crc76_datetime" />
+                          <attribute name="crc76_status" />
+                          <attribute name="crc76_appraiser" />
+                          <attribute name="crc76_position" />
+                          <attribute name="crc76_remarks" />
+                          <attribute name="crc76_action" />
+                          <attribute name="crc76_externalprimarykey" />
+                          <filter>
+                            <condition attribute="crc76_claimrefno" operator="eq" value="{{ claim.crc76_claimrefno | escape }}" />
+                          </filter>
+                          <order attribute="crc76_datetime" descending="false" />
+                          <order attribute="crc76_externalprimarykey" descending="false" />
+                        </entity>
+                      </fetch>
+                      {% endfetchxml %}
+                      <a href="#" class="clickable-ref claim-link"
+                         data-ref="{{ claim.crc76_claimrefno | escape }}"
+                         data-contractno="{{ claim.crc76_contractno | escape }}"
+                         data-status="{{ claim.crc76_status | escape }}">
+                         {{ claim.crc76_claimrefno | escape }}
+                      </a>
+                      <template class="claim-trail-template">
+                        {% if ClaimStatusTrail.results.entities.size > 0 %}
+                        {% for trail in ClaimStatusTrail.results.entities %}
+                          <tr>
+                            <td>{{ trail.crc76_claimrefno | escape }}</td>
+                            <td>{{ trail.crc76_datetime | date: 'dd/MM/yyyy hh:mm tt' | escape }}</td>
+                            <td>{{ trail.crc76_status | escape }}</td>
+                            <td>{{ trail.crc76_position | escape }}</td>
+                            <td class="trail-remarks">{{ trail.crc76_remarks | escape }}</td>
+                            <td>{{ trail.crc76_action | escape }}</td>
+                          </tr>
+                        {% endfor %}
+                        {% else %}
+                          <tr><td colspan="6" class="text-muted">No claim status trail available</td></tr>
+                        {% endif %}
+                      </template>
+                    {% endfor %}
+                  {% else %}
+                    <div class="text-muted small p-2">No claims found for this contract</div>
+                  {% endif %}
+                </div>
+              </div>
+            {% endfor %}
+          {% else %}
+            <div class="no-contracts">
+              <p style="font-size: 16px;">No contracts found. Please create one.</p>
+            </div>
+          {% endif %}
+        </div>
+      </div>
+
+      <!-- Right Panel -->
+      <div class="col-md-8">
+        <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+          <div>
+            <h5 class="mb-1">Claim Status Trail</h5>
+            <small id="selectedClaimRef" class="text-muted"></small>
+          </div>
+          <a id="viewClaimBtn" class="btn btn-sm btn-warning d-none">
+            <i class="fas fa-eye me-1"></i> VIEW CLAIM
+          </a>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-bordered claim-history-table">
+            <thead class="table-dark">
+              <tr>
+                <th>Claim Ref No.</th>
+                <th>Date of Action</th>
+                <th>Status</th>
+                <th>Action Taken By</th>
+                <th>Remarks</th>
+                <th>Activity</th>
+              </tr>
+            </thead>
+            <tbody id="claimDetailsBody">
+              <tr><td colspan="6" class="text-muted">Select a claim to view status history</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// Global variables
+let lastUpdateTime = new Date().toISOString();
+
+// Function to show loading overlay
+function showLoading() {
+  document.getElementById('loadingOverlay').style.display = 'flex';
+}
+
+// Function to hide loading overlay
+function hideLoading() {
+  document.getElementById('loadingOverlay').style.display = 'none';
+}
+
+// Function to show notification
+function showNotification(message, type = 'info') {
+  const toastContainer = document.querySelector('.toast-container') || (() => {
+    const container = document.createElement('div');
+    container.className = 'toast-container position-fixed top-0 end-0 p-3';
+    container.style.zIndex = '1055';
+    document.body.appendChild(container);
+    return container;
+  })();
+
+  const toastId = 'toast-' + Date.now();
+  const toastHTML = `
+    <div id="${toastId}" class="toast" role="alert" aria-live="assertive" aria-atomic="true">
+      <div class="toast-header bg-${type} text-white">
+        <strong class="me-auto">${type === 'success' ? 'Success' : type === 'error' ? 'Error' : 'Info'}</strong>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="toast" aria-label="Close"></button>
+      </div>
+      <div class="toast-body">
+        ${message}
+      </div>
+    </div>
+  `;
+
+  toastContainer.insertAdjacentHTML('beforeend', toastHTML);
+  const toastElement = document.getElementById(toastId);
+  const toast = new bootstrap.Toast(toastElement, { delay: 3000 });
+  toast.show();
+
+  toastElement.addEventListener('hidden.bs.toast', function () {
+    this.remove();
+  });
+}
+
+// Handle claim link clicks
+ document.addEventListener('click', function (e) {
+  const link = e.target.closest('.claim-link');
+  if (!link) return;
+  e.preventDefault();
+  const ref = link.dataset.ref;
+  const template = link.nextElementSibling;
+  const tbody = document.getElementById('claimDetailsBody');
+  tbody.replaceChildren();
+  if (template && template.matches('template.claim-trail-template')) {
+    tbody.appendChild(template.content.cloneNode(true));
+  }
+  if (!tbody.querySelector('tr')) {
+    const cell = tbody.insertRow().insertCell();
+    cell.colSpan = 6;
+    cell.textContent = 'No claim status trail available';
+  }
+  document.querySelectorAll('.claim-link').forEach(item => {
+    item.classList.toggle('selected-claim', item === link);
+    if (item === link) item.setAttribute('aria-current', 'true');
+    else item.removeAttribute('aria-current');
+  });
+  document.getElementById('selectedClaimRef').textContent = ref;
+  const button = document.getElementById('viewClaimBtn');
+  // Use the current claim master status, not a historical trail status.
+  const status = (link.dataset.status || '').trim().toUpperCase();
+  button.classList.remove('btn-primary', 'btn-warning', 'btn-success');
+
+  if (status === 'DRAFT') {
+    button.classList.add('btn-primary');
+    button.innerHTML = '<i class="fas fa-edit me-1"></i> EDIT CLAIM';
+  } else if (status === 'WAITING SO APPROVAL') {
+    button.classList.add('btn-success');
+    button.innerHTML = '<i class="fas fa-file-invoice me-1"></i> SUBMIT e-INVOICE';
+  } else {
+    button.classList.add('btn-warning');
+    button.innerHTML = '<i class="fas fa-eye me-1"></i> VIEW CLAIM';
+  }
+
+  // All statuses use the existing claim details page.
+  button.href = '/Contract-Claim-Details?claimrefno=' + encodeURIComponent(ref);
+  button.classList.remove('d-none');
+});
+
+// Toggle contract expansion
+function toggleContract(header) {
+  const icon = header.querySelector('.toggle-icon');
+  const claimList = header.nextElementSibling;
+  const isOpen = claimList.style.display === 'block';
+  claimList.style.display = isOpen ? 'none' : 'block';
+  icon.textContent = isOpen ? '+' : '-';
+}
+
+// Search functionality
+document.getElementById('searchInput').addEventListener('input', function () {
+  const filter = this.value.toLowerCase();
+  const contractBoxes = document.querySelectorAll('.contract-box');
+  let hasVisibleContracts = false;
+  
+  contractBoxes.forEach(box => {
+    const name = box.getAttribute('data-contract');
+    const isVisible = name.includes(filter);
+    box.style.display = isVisible ? '' : 'none';
+    if (isVisible) hasVisibleContracts = true;
+  });
+  
+  // Show no results message if no contracts match the search
+  const noContractsMsg = document.querySelector('.no-contracts');
+  if (noContractsMsg) {
+    noContractsMsg.style.display = hasVisibleContracts ? 'none' : '';
+  }
+});
+
+// Refresh functionality
+document.getElementById('refreshBtn').addEventListener('click', function() {
+  refreshClaimsList();
+});
+
+async function refreshClaimsList() {
+  const refreshBtn = document.getElementById('refreshBtn');
+  const originalHtml = refreshBtn.innerHTML;
+  
+  // Show loading state
+  refreshBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+  refreshBtn.disabled = true;
+  showLoading();
+  
+  try {
+    // Force reload the page to get fresh data
+    window.location.reload();
+    
+  } catch (error) {
+    console.error('Refresh failed:', error);
+    showNotification('Failed to refresh claims. Please try again.', 'error');
+    
+    // Restore button
+    refreshBtn.innerHTML = originalHtml;
+    refreshBtn.disabled = false;
+    hideLoading();
+  }
+}
+
+// Check for new claims from localStorage and highlight them
+function checkForNewlyCreatedClaims() {
+  const recentlyCreated = localStorage.getItem('recentlyCreatedClaim');
+  if (recentlyCreated) {
+    try {
+      const claimData = JSON.parse(recentlyCreated);
+      const { contractNo, claimRefNo } = claimData;
+      
+      // Find and expand the contract
+      const contractBoxes = document.querySelectorAll('.contract-box');
+      contractBoxes.forEach(box => {
+        const boxContractNo = box.getAttribute('data-contractno');
+        if (boxContractNo === contractNo) {
+          const header = box.querySelector('.contract-header');
+          if (header) {
+            const claimList = header.nextElementSibling;
+            const isOpen = claimList.style.display === 'block';
+            if (!isOpen) {
+              claimList.style.display = 'block';
+              header.querySelector('.toggle-icon').textContent = '-';
+            }
+            
+            // Highlight the new claim
+            setTimeout(() => {
+              const newClaimLink = Array.from(claimList.querySelectorAll('.claim-link')).find(link => link.dataset.ref === claimRefNo);
+              if (newClaimLink) {
+                newClaimLink.classList.add('new-claim');
+                newClaimLink.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                
+                // Auto-click the new claim to show details
+                newClaimLink.click();
+                
+                // Remove highlight after 3 seconds
+                setTimeout(() => {
+                  newClaimLink.classList.remove('new-claim');
+                }, 3000);
+              }
+            }, 500);
+          }
+        }
+      });
+      
+      // Clear the flag
+      localStorage.removeItem('recentlyCreatedClaim');
+      showNotification(`New claim ${claimRefNo} added successfully!`, 'success');
+      
+    } catch (e) {
+      console.error('Error parsing recently created claim:', e);
+    }
+  }
+}
+
+// Check URL for refresh parameter
+function checkUrlForRefresh() {
+  const urlParams = new URLSearchParams(window.location.search);
+  if (urlParams.has('refresh')) {
+    // Show refresh notification
+    showNotification('Refreshing claims list...', 'info');
+    
+    // Remove the refresh parameter from URL
+    const newUrl = window.location.pathname;
+    window.history.replaceState({}, document.title, newUrl);
+    
+    // Check for newly created claims
+    setTimeout(checkForNewlyCreatedClaims, 1000);
+  }
+}
+
+// Initialize on page load
+document.addEventListener('DOMContentLoaded', function() {
+  // Check URL for refresh parameter
+  checkUrlForRefresh();
+  
+  // Check for newly created claims
+  checkForNewlyCreatedClaims();
+  
+  // Auto-refresh if page was loaded via back button
+  if (window.performance && window.performance.navigation.type === window.performance.navigation.TYPE_BACK_FORWARD) {
+    setTimeout(() => {
+      refreshClaimsList();
+    }, 1000);
+  }
+  
+  // Initialize all contracts as collapsed
+  document.querySelectorAll('.contract-header').forEach(header => {
+    const claimList = header.nextElementSibling;
+    claimList.style.display = 'none';
+    header.querySelector('.toggle-icon').textContent = '+';
+  });
+});
+
+</script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
