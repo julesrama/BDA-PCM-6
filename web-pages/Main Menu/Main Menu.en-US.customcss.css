@@ -1,0 +1,10 @@
+.disabled-block {
+    opacity: 0.5;
+    cursor: not-allowed;
+    position: relative;
+  }
+
+  /* disable clicks only inside, not on the container */
+  .disabled-block a {
+    pointer-events: none;
+  }
